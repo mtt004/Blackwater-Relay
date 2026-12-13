@@ -1,0 +1,60 @@
+import * as T from 'three'
+import {height} from './world.js'
+
+// Only the street and the water sample reflection targets. Both are on layer
+// 1 so the virtual camera cannot see itself or trigger another mirror pass.
+export function reflection(uniforms,ocean=false){
+  const mirror=new T.PerspectiveCamera(),normal=new T.Vector3(),target=new T.Vector3()
+  const plane=new T.Plane(),clip=new T.Vector4(),corner=new T.Vector4()
+  const buffer=new T.WebGLRenderTarget(1,1)
+  buffer.texture.name=ocean?'Wave reflection':'Rain reflection'
+  uniforms.mirrorMap={value:buffer.texture}
+  uniforms.mirrorMatrix={value:new T.Matrix4()}
+  uniforms.mirrorLight={value:0}
+  let last=-10,x=Infinity,z=Infinity
+  return (renderer,camera,scene,p,q,frame,game)=>{
+    const dShore=game.world.shore(p.x,p.z)
+    const strength=ocean
+      ?1-T.MathUtils.smoothstep(dShore,q.mirror?72:28,q.mirror?172:66)
+      :dShore>3?T.MathUtils.smoothstep(game.wetness,.12,.81):0
+    uniforms.mirrorLight.value=strength
+    if(!strength){last=-10;return}
+    const side=q.mirror?896:q.shadow>=1536?640:416
+    const width=Math.min(side,renderer.domElement.width)
+    const h=Math.max(1,Math.round(width/camera.aspect))
+    if(last<=frame&&frame-last<Math.max(1,q.interval-1)&&Math.hypot(x-p.x,z-p.z)<2&&
+        width===buffer.width&&h===buffer.height)return
+    buffer.setSize(width,h)
+    x=p.x;z=p.z;last=frame
+    // Plane tangent to the terrain underneath the player. Oblique clipping
+    // rejects foundations and objects on the wrong side of the road surface.
+    if(ocean)normal.set(0,1,0)
+    else normal.set(height(x-2,z)-height(x+2,z),4,height(x,z-2)-height(x,z+2)).normalize()
+    plane.setFromNormalAndCoplanarPoint(normal,target.set(x,ocean?0:height(x,z)+.025,z))
+    const d=plane.distanceToPoint(camera.position)
+    if(d<.18){uniforms.mirrorLight.value=0;last=-10;return}
+    mirror.position.copy(camera.position).addScaledVector(normal,-2*d)
+    camera.getWorldDirection(target).reflect(normal).add(mirror.position)
+    mirror.up.set(0,1,0).applyQuaternion(camera.quaternion).reflect(normal)
+    mirror.lookAt(target)
+    mirror.updateMatrixWorld()
+    mirror.projectionMatrix.copy(camera.projectionMatrix)
+    const m=mirror.projectionMatrix.elements
+    uniforms.mirrorMatrix.value.multiplyMatrices(mirror.projectionMatrix,mirror.matrixWorldInverse)
+    plane.applyMatrix4(mirror.matrixWorldInverse)
+    clip.set(plane.normal.x,plane.normal.y,plane.normal.z,plane.constant)
+    corner.set(Math.sign(clip.x)/m[0],Math.sign(clip.y)/m[5],-1,(1+m[10])/m[14])
+    clip.multiplyScalar(2/clip.dot(corner))
+    m[2]=clip.x;m[6]=clip.y;m[10]=clip.z+1;m[14]=clip.w
+    mirror.projectionMatrixInverse.copy(mirror.projectionMatrix).invert()
+    const other=renderer.getRenderTarget(),refresh=renderer.shadowMap.needsUpdate
+    renderer.shadowMap.needsUpdate=false
+    try{
+      renderer.setRenderTarget(buffer)
+      renderer.render(scene,mirror)
+    }finally{
+      renderer.setRenderTarget(other)
+      renderer.shadowMap.needsUpdate=refresh
+    }
+  }
+}

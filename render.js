@@ -1,0 +1,325 @@
+import * as T from 'three'
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
+import {building} from './architecture.js'
+import {createActor,createDistantActor,animateActor} from './actors.js'
+import {streets,canvasMap} from './streets.js'
+import {streetLife} from './props.js'
+import {lighting} from './light.js'
+import {waveHeight} from './water.js'
+import {fitCar,floorAt} from './contact.js'
+import {landmarks} from './landmarks.js'
+import {dist} from './play.js'
+import {clamp,height} from './world.js'
+const {sin,cos,abs,PI,max,min}=Math
+
+export const presets=[
+  // Pixel budget, view range, detailed building / character distances, sun shadow settings.
+  ['Potato',.87,232,55,30,1024,36,4,false,.75],
+  ['Low',.93,278,59,33,1024,37,4,false,.86],
+  ['Medium',1.48,342,76,45,1536,47,2,false,1],
+  ['High',2.12,428,100,62,2048,63,1,true,1.12],
+  ['Ultra',4.1,560,142,85,3072,79,1,true,1.36]
+].map(([name,pixels,range,detail,actors,shadow,span,interval,mirror,density])=>
+  ({name,pixels,range,detail,actors,shadow,span,interval,mirror,density}))
+
+function architecture(scene,world){
+  const blocks=new Map()
+  for(const b of world.lots){
+    const x=(Math.floor(b.x/66)+.5)*66,z=(Math.floor(b.z/66)+.5)*66,key=x*1000+z
+    if(!blocks.has(key))blocks.set(key,{x,z,lots:[],lod:3,layers:[]})
+    blocks.get(key).lots.push(b)
+  }
+  function create(chunk,lod){
+    const meshes=chunk.lots.map(b=>{
+      const mesh=building(b,lod).children[0]
+      mesh.geometry.rotateY(b.yaw).translate(b.x,b.base,b.z)
+      return mesh
+    })
+    const batch=new T.Mesh(mergeGeometries(meshes.map(m=>m.geometry)),meshes[0].material)
+    batch.receiveShadow=batch.castShadow=lod!==2
+    batch.matrixAutoUpdate=false
+    chunk.layers[lod]=batch
+    for(const mesh of meshes)mesh.geometry.dispose()
+    return batch
+  }
+  return (p,q,initial)=>{
+    const pending=[]
+    for(const b of blocks.values()){
+      const d=dist(b,p)
+      const threshold=(v,l)=>v+(b.lod===l?9:0)
+      const target=d<threshold(q.detail+32,0)?0:d<threshold(q.detail*1.6+61,1)?1:d<q.range+54?2:3
+      if(b.lod===target)continue
+      if(target===3){
+        scene.remove(b.layers[b.lod])
+        b.lod=3
+        for(const batch of b.layers)batch?.geometry.dispose()
+        b.layers=[]
+      }else pending.push({b,d,target})
+    }
+    const start=performance.now()
+    for(const {b,d,target} of pending.sort((a,b)=>a.d-b.d)){
+      if(!initial&&!b.layers[target]&&d>70&&performance.now()-start>2.5)break
+      if(b.lod!==3)scene.remove(b.layers[b.lod])
+      scene.add(b.layers[target]||create(b,target))
+      b.lod=target
+    }
+  }
+}
+function guidance(scene,game){
+  const gate=new T.Group(),paint=new T.MeshBasicMaterial({color:0x44ffde,transparent:true,opacity:.83})
+  for(const side of [-1,1]){
+    const post=new T.Mesh(new T.CylinderGeometry(.055,.115,4.5,6),paint)
+    post.position.set(side*5.3,1.48,0)
+    const chevron=new T.Mesh(new T.BoxGeometry(1.38,.25,.2),paint)
+    chevron.position.set(side*.55,4.3,0);chevron.rotation.z=side*.59
+    gate.add(post,chevron)
+  }
+  const ghost=createDistantActor('car',game.sim.starter.seed)
+  const glass=new T.MeshBasicMaterial({color:0x6fffde,transparent:true,opacity:.28,depthWrite:false})
+  ghost.traverse(o=>{if(o.isMesh){o.material=glass;o.castShadow=false}})
+  scene.add(ghost,gate)
+  return p=>{
+    const {target,ghost:g,run}=game.tour
+    gate.visible=!!run
+    if(run){
+      gate.position.set(target.x,height(target.x,target.z),target.z)
+      gate.rotation.y=target.yaw
+      paint.color.set(run.index===run.route.gates.length-1?0xffc86b:0x44ffde)
+    }
+    ghost.visible=!!g&&dist(g,p)>2.8&&dist(g,p)<165
+    if(ghost.visible){
+      ghost.position.set(g.x,height(g.x,g.z)+.06,g.z)
+      const s=sin(g.yaw),c=cos(g.yaw)
+      ghost.rotation.set(-Math.atan((height(g.x+s,g.z+c)-height(g.x-s,g.z-c))/2),g.yaw,0,'YXZ')
+    }
+  }
+}
+function actors(scene,game){
+  const pool=new Map(),dummy=new T.Object3D(),foot=new T.Vector3()
+  const map=canvasMap(64,64,ctx=>{
+    const g=ctx.createRadialGradient(32,32,5,32,32,32)
+    g.addColorStop(0,'#140e139b');g.addColorStop(.65,'#170e1746');g.addColorStop(1,'#0d101800')
+    ctx.fillStyle=g;ctx.fillRect(0,0,64,64)
+  })
+  const shadows=new T.InstancedMesh(new T.PlaneGeometry(1,1).rotateX(-PI/2),
+    new T.MeshBasicMaterial({map,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2}),600)
+  shadows.frustumCulled=false;scene.add(shadows)
+  const halo=canvasMap(64,64,ctx=>{
+    const g=ctx.createRadialGradient(32,32,1,32,32,32)
+    g.addColorStop(0,'white');g.addColorStop(.23,'#ffffff77');g.addColorStop(1,'#ffffff00')
+    ctx.fillStyle=g;ctx.fillRect(0,0,64,64)
+  })
+  const lights=new T.InstancedMesh(new T.PlaneGeometry(1,1),
+    new T.MeshBasicMaterial({map:halo,transparent:true,depthWrite:false,blending:T.AdditiveBlending}),640)
+  const beam=new T.SpotLight(0xfff5de,0,38,.55,.65,1.8)
+  const tracks=new T.InstancedMesh(new T.PlaneGeometry(.21,1).rotateX(-PI/2),
+    new T.MeshBasicMaterial({color:0x161823,transparent:true,opacity:.48,depthWrite:false}),256)
+  let last,slot=0
+  tracks.count=0
+  lights.frustumCulled=tracks.frustumCulled=false
+  scene.add(lights,beam,beam.target,tracks)
+  const tint=new T.Color()
+  const frustum=new T.Frustum(),view=new T.Matrix4(),sphere=new T.Sphere()
+  return (camera,q,dt)=>{
+    frustum.setFromProjectionMatrix(view.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
+    const {sim,p}=game,t=sim.time
+    const dusk=1-T.MathUtils.smoothstep(game.daylight,.14,.57)
+    lights.count=0
+    beam.intensity=p.mode==='car'?540*dusk:0
+    if(beam.intensity){
+      const x=sin(p.yaw),z=cos(p.yaw)
+      beam.position.set(p.x+2.22*x,p.y+.93,p.z+2.22*z)
+      beam.target.position.set(p.x+14*x,height(p.x+14*x,p.z+14*z),p.z+14*z)
+    }
+    if(p.mode==='car'&&p.skid>.42&&!p.offroad){
+      const d=last?dist(last,p):Infinity
+      if(d>.36){
+        if(d<3){
+          for(const s of [-1,1]){
+            const x=(p.x+last.x)*.5+cos(p.yaw)*s*.84-sin(p.yaw)*1.32
+            const z=(p.z+last.z)*.5-sin(p.yaw)*s*.84-cos(p.yaw)*1.32
+            dummy.position.set(x,height(x,z)+.055,z)
+            dummy.rotation.set(-Math.atan((p.y-last.y)/d),Math.atan2(p.x-last.x,p.z-last.z),0,'YXZ')
+            dummy.scale.set(1,1,d+.08);dummy.updateMatrix()
+            tracks.setMatrixAt(slot,dummy.matrix);slot=(slot+1)%256
+            tracks.count=min(tracks.count+1,256)
+          }
+          tracks.instanceMatrix.needsUpdate=true
+        }
+        last={x:p.x,y:p.y,z:p.z}
+      }
+    }else last=null
+    let count=0
+    function contact(x,y,z,width,length){
+      if(count>=shadows.instanceMatrix.count)return
+      dummy.position.set(x,y,z)
+      dummy.scale.set(width,1,length)
+      dummy.updateMatrix()
+      shadows.setMatrixAt(count++,dummy.matrix)
+    }
+    const live=new Set([p,...sim.people,...sim.cars,...game.boats])
+    for(let [a,entry] of pool){
+      if(!live.has(a)){
+        for(const model of entry){
+          if(model){
+            scene.remove(model)
+            model.traverse(o=>{o.geometry?.dispose();o.skeleton?.dispose()})
+          }
+        }
+        pool.delete(a)
+      }else for(const model of entry)if(model)model.visible=false
+    }
+    for(let a of live){
+      if(a===p&&p.vehicle)continue
+      const d=Math.hypot(a.x-camera.position.x,a.z-camera.position.z)
+      const boat=a.kind==='boat',car=a.kind==='car'||a.kind==='police'
+      if(d>(boat?q.range:car?min(q.range,224):min(q.range*.7,149)))continue
+      const jump=a===p?game.jump:0
+      let y=boat?0:floorAt(game.world,a.x,a.z).y+jump
+      sphere.center.set(a.x,y+1,a.z);sphere.radius=boat?4:car?3:1.55
+      if(d>19&&!frustum.intersectsSphere(sphere))continue
+      const entry=pool.get(a)||[]
+      if(!pool.has(a))pool.set(a,entry)
+      const lod=d<q.actors*(car||boat?1.45:1)+(entry.near?6:0)||a===p.vehicle||a.siren?0:1
+      entry.near=lod===0
+      let model=entry[lod]
+      if(!model){
+        model=entry[lod]=(lod?createDistantActor:createActor)(a.kind,a.seed)
+        scene.add(model)
+      }
+      model.visible=true
+      let pitch=0,roll=0
+      const s=sin(a.yaw),c=cos(a.yaw)
+      if(car&&!lod){
+        const alignment=fitCar(model,a,game.world)
+        pitch=alignment.pitch;roll=alignment.roll;y=alignment.y
+      }else if(car){
+        pitch=-Math.atan((height(a.x+s*1.35,a.z+c*1.35)-height(a.x-s*1.35,a.z-c*1.35))/2.7)
+        roll=Math.atan((height(a.x+c,a.z-s)-height(a.x-c,a.z+s))/2)
+      }
+      if(boat){
+        const wave=(dx,dz)=>waveHeight(a.x+dx,a.z+dz,t,game.wetness)
+        y=.035+wave(0,0)*.88
+        pitch=(wave(-s*1.5,-c*1.5)-wave(s*1.5,c*1.5))/3-min(.112,abs(a.speed)*.008)
+        roll=(wave(c,-s)-wave(-c,s))*.46
+      }
+      model.position.set(a.x,y,a.z)
+      model.rotation.set(pitch+(a.dive||0),a.yaw,roll+(a.lean||0),'YXZ')
+      if(car&&a.occupied&&(dusk||a.braking||a.siren)&&lights.count<634){
+        const type=a.kind==='police'?0:a.seed%4
+        const length=[2.23,2.01,2.24,2.248][type],belt=[.936,.962,1.064,.872][type]
+        const flare=(x,y,z,size,color,strength)=>{
+          dummy.position.set(x,y,z).applyQuaternion(model.quaternion).add(model.position)
+          dummy.quaternion.copy(camera.quaternion);dummy.scale.setScalar(size);dummy.updateMatrix()
+          lights.setMatrixAt(lights.count,dummy.matrix)
+          lights.setColorAt(lights.count++,tint.set(color).multiplyScalar(strength))
+        }
+        for(const side of [-1,1]){
+          if(dusk)flare(side*.59,belt-.265,length+.1,1.65,0xfff4d9,1.5*dusk)
+          if(dusk||a.braking)flare(side*.55,belt-.19,-length-.07,a.braking?1.12:.66,0xff3012,a.braking?2:dusk)
+          if(a.siren&&sin(t*19)*side>0)flare(side*.42,1.67,0,2.9,side>0?0x126cff:0xff271d,2)
+        }
+      }
+      if(!lod)animateActor(model,dt,t,a.speed,a.steer,a.siren,a.braking,a===p.vehicle?'player':a.occupied,a===p?game.jump:0,a)
+      if(!boat&&d<86){
+        dummy.rotation.set(pitch,a.yaw,roll,'YXZ')
+        if(car){
+          contact(a.x,y+.043,a.z,3.26,6.26)
+          if(!lod&&d<27)for(const tire of model.contact){
+            contact(tire.x,tire.y+.044,tire.z,.64,.98)
+          }
+        }else{
+          contact(a.x,y+.03-jump,a.z,1.03,.87)
+          if(!lod&&d<17&&jump<.12)for(const side of [-1,1]){
+            model.rig['foot'+side].getWorldPosition(foot)
+            if(foot.y-y<.24)contact(foot.x+.055*s,y+.018-jump,foot.z+.055*c,.28,.49)
+          }
+        }
+      }
+    }
+    shadows.count=count;shadows.instanceMatrix.needsUpdate=true
+    lights.visible=lights.count>0
+    if(lights.visible)lights.instanceMatrix.needsUpdate=lights.instanceColor.needsUpdate=true
+  }
+}
+export class View{
+  constructor(game,canvas,context){
+    const scene=this.scene=new T.Scene()
+    this.game=game
+    this.camera=new T.PerspectiveCamera(61,1,.075,2100)
+    this.camera.layers.enable(1)
+    this.renderer=new T.WebGLRenderer({canvas,context,powerPreference:'high-performance',antialias:true})
+    this.renderer.info.autoReset=false
+    this.light=lighting(scene,this.renderer,game.world)
+    this.updateProps=streetLife(scene,game.world,game.sim)
+    this.updateStreets=streets(scene,game.world)
+    this.buildings=architecture(scene,game.world)
+    this.actors=actors(scene,game)
+    this.landmarks=landmarks(scene,game.world)
+    this.guidance=guidance(scene,game)
+    this.frame=0
+    this.zoom=1
+    this.scale=1
+    this.setQuality(0)
+  }
+  setQuality(i){
+    this.q=presets[i]
+    this.scale=1
+    this.resize()
+  }
+  resize(){
+    const {camera,renderer}=this
+    camera.aspect=innerWidth/innerHeight
+    const ratio=min(devicePixelRatio,Math.sqrt(this.q.pixels*1e6/(innerWidth*innerHeight)))*this.scale
+    renderer.setSize(Math.round(innerWidth*ratio),Math.round(innerHeight*ratio),false)
+    camera.updateProjectionMatrix()
+  }
+  draw(dt,intro=false){
+    const {camera,scene,renderer,q,game}=this,{p,world:w}=game
+    const t=game.sim.time
+    if(intro){
+      camera.position.set(25+sin(t*.04)*4,7.8+cos(t*.06)*.9,344)
+      camera.lookAt(22,4,225)
+    }else{
+      const car=p.mode==='car',boat=p.mode==='boat'
+      const yaw=game.camYaw+(game.keys.has('KeyC')?PI:0)
+      const sx=sin(yaw),cz=cos(yaw)
+      const grade=car?(height(p.x+sx*5,p.z+cz*5)-height(p.x-sx*5,p.z-cz*5))/10:0
+      this.slope=T.MathUtils.damp(this.slope||0,grade,7,dt)
+      const pitch=game.pitch-this.slope*.85
+      let range=(boat?10.8:car?7.45:4.13)*this.zoom+abs(p.speed)*.044
+      const side=p.vehicle?0:.43
+      const x=p.x-cz*side,z=p.z+sx*side,y=p.y+(p.vehicle?1.33:1.42)-game.jump*.56
+      for(let r=.5;r<=range;r+=.22){
+        const a=x-sx*r*cos(pitch),b=z-cz*r*cos(pitch)
+        if(w.solid(a,b,.3)){range=r-.23;break}
+      }
+      camera.position.set(x-sx*range*cos(pitch),y+sin(pitch)*range+game.shake*sin(124*t),z-cz*range*cos(pitch))
+      camera.position.y=max(camera.position.y,w.height(camera.position.x,camera.position.z)+.55,.7)
+      if(!p.vehicle)for(const vehicle of game.sim.cars){
+        const dx=x-vehicle.x,dz=z-vehicle.z
+        const back=dx*sx+dz*cz
+        if(back<=0||back>range+2)continue
+        const cross=abs(dx*cz-dz*sx)
+        if(cross<1.9)camera.position.y=max(camera.position.y,y+clamp((1.9-cross)*1.2,0,1.65))
+      }
+      camera.lookAt(x+sx*1.7,y-.13,z+cz*1.7)
+    }
+    const fov=T.MathUtils.damp(camera.fov,61+(intro?0:min(10,abs(p.speed)*.29)),4,dt)
+    if(abs(camera.fov-fov)>.001){camera.fov=fov;camera.updateProjectionMatrix()}
+    camera.updateMatrixWorld()
+    const focus=intro?camera.position:p
+    this.buildings(focus,q,this.frame<2||intro!==this.intro)
+    this.intro=intro
+    this.updateStreets(focus,q.range,game.wetness,game.daylight)
+    this.updateProps(focus,camera,q.range,game.daylight)
+    this.actors(camera,q,dt)
+    this.landmarks(focus,q,t,game)
+    this.guidance(focus)
+    renderer.info.reset()
+    this.light(focus,q,t,this.frame,game,camera)
+    this.updateStreets.reflect(renderer,camera,scene,focus,q,this.frame,game)
+    renderer.render(scene,camera)
+    this.frame++
+  }
+}
