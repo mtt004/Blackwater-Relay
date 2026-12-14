@@ -1,6 +1,6 @@
 import * as T from 'three'
 import {Model,instantiate,material,paint,glass,chrome,steel,black,rubber,ivory,sides,TAU} from './actorModel.js'
-import {person} from './actorPeople.js'
+import {person,grip} from './actorPeople.js'
 
 const {sin,cos,abs,sqrt}=Math
 const finishes=[0x193356,0x086967,0xb64231,0x2c7194]
@@ -213,30 +213,6 @@ export function boat(seed,far){
   },{paint:finishes[seed%finishes.length]})
 }
 
-const reach=new T.Vector3(),elbow=new T.Vector3(),wrist=new T.Vector3(),axis=new T.Vector3()
-const inverse=new T.Quaternion()
-
-// Solve the two links in the shoulder's frame. The elbows hang down and
-// outwards, and both hands continue to grip the rotating, inclined rim.
-function grip(r,s,angle){
-  const arm=r['arm'+s],forearm=r['elbow'+s]
-  const a=angle+(s>0?.24:Math.PI-.24)
-  const dy=wheelRadius*sin(a)
-  reach.set(wheelRadius*cos(a),hub.y+dy*axle.z-.09,hub.z-dy*axle.y-seatZ)
-  reach.sub(r.torso.position).applyQuaternion(inverse.copy(r.torso.quaternion).invert()).sub(arm.position)
-  wrist.set(-.012*s,-.345,.04)
-  const d=reach.length(),upper=forearm.position.lengthSq()
-  const step=(upper+d*d-wrist.lengthSq())/(2*d)
-  reach.divideScalar(d)
-  elbow.set(.28*s,-1,0)
-  elbow.addScaledVector(reach,-elbow.dot(reach)).setLength(sqrt(Math.max(0,upper-step*step)))
-  elbow.addScaledVector(reach,step)
-  reach.multiplyScalar(d).sub(elbow)
-  arm.quaternion.setFromUnitVectors(axis.copy(forearm.position).normalize(),elbow.normalize())
-  reach.applyQuaternion(inverse.copy(arm.quaternion).invert())
-  forearm.quaternion.setFromUnitVectors(wrist.normalize(),reach.normalize())
-}
-
 export function animateBoat(group,time,speed,steer,occupied){
   const angle=-.582*steer
   group.rig.motor.rotation.y=-.52*steer
@@ -259,5 +235,5 @@ export function animateBoat(group,time,speed,steer,occupied){
   const r=group.pilot.rig,pace=Math.min(1,abs(speed)*.067)
   r.torso.rotation.set(.05+.065*pace+.012*sin(time*2.26),.082*steer,-.084*steer*pace)
   r.head.rotation.set(-.05-.049*pace,.254*steer+.047*sin(time*1.18),.052*steer*pace)
-  for(const s of sides)grip(r,s,angle)
+  for(const s of sides)grip(group.pilot,s,angle,hub,axle,wheelRadius)
 }

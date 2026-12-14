@@ -1,3 +1,5 @@
+import {Part} from './scenicPart.js'
+import {harbourMaterial} from './harbourAtlas.js'
 import * as T from 'three'
 
 const { PI, sin, cos, hypot } = Math
@@ -6,66 +8,7 @@ const chalk=0xfff1d6, limestone=0xd0b497, stone=0xac9483, coal=0x273b48, glass=0
 const rust=0xb64a2a, copper=0x4a877f, timber=0x79442a, teal=0x046c75, gold=0xffbe4a
 const terracotta=0xaf553b
 const sides=[-1,1]
-const colors=new Map()
-const box=new T.BoxGeometry(), vertical=new T.Vector3(0,1,0)
-const identity=new T.Quaternion()
-const rotation=(x,y,z)=>new T.Quaternion().setFromEuler(new T.Euler(x,y,z,'YXZ'))
 const circle=angle=>[sin(angle),cos(angle)]
-
-// Concatenate like materials into one indexed surface per rigid part.
-// No separate scene nodes are needed for the masonry, seats or structural steel.
-class Part {
-  positions=[]
-  normals=[]
-  colors=[]
-  indices=[]
-  shade(hex){
-    if(!colors.has(hex))colors.set(hex,new T.Color(hex))
-    return colors.get(hex)
-  }
-  shape(g,color,x,y,z,sx=1,sy=1,sz=1,q=identity){
-    const c=this.shade(color),offset=this.positions.length/3,v=new T.Vector3()
-    const {position,normal}=g.attributes
-    for(let i=0;i<position.count;i++){
-      v.set(position.getX(i)*sx,position.getY(i)*sy,position.getZ(i)*sz).applyQuaternion(q)
-      this.positions.push(v.x+x,v.y+y,v.z+z)
-      v.set(normal.getX(i)/sx,normal.getY(i)/sy,normal.getZ(i)/sz).normalize().applyQuaternion(q)
-      this.normals.push(v.x,v.y,v.z)
-      this.colors.push(c.r,c.g,c.b)
-    }
-    if(g.index)for(const idx of g.index.array)this.indices.push(offset+idx)
-    else for(let i=0;i<position.count;i++)this.indices.push(offset+i)
-  }
-  box(c,x,y,z,w,h,d,rx=0,ry=0,rz=0){
-    this.shape(box,c,x,y,z,w,h,d,rotation(rx,ry,rz))
-  }
-  tube(c,x,y,z,base,top,h,n=16,rx=0,ry=0,rz=0){
-    this.shape(new T.CylinderGeometry(top,base,h,n),c,x,y,z,1,1,1,rotation(rx,ry,rz))
-  }
-  bar(c,a,b,size,depth=size){
-    const dir=new T.Vector3(b[0]-a[0],b[1]-a[1],b[2]-a[2])
-    const h=dir.length()
-    const q=new T.Quaternion().setFromUnitVectors(vertical,dir.normalize())
-    this.shape(box,c,(a[0]+b[0])/2,(a[1]+b[1])/2,(a[2]+b[2])/2,size,h,depth,q)
-  }
-  ring(c,x,y,z,r,t,angle=TAU,n=48){
-    this.shape(new T.TorusGeometry(r,t,6,n,angle),c,x,y,z)
-  }
-  tri(c,a,b,d){
-    const g=new T.BufferGeometry()
-    g.setAttribute('position',new T.Float32BufferAttribute([...a,...b,...d],3))
-    g.computeVertexNormals()
-    this.shape(g,c,0,0,0)
-  }
-  surface(){
-    const g=new T.BufferGeometry()
-    g.setIndex(this.indices)
-    g.setAttribute('position',new T.Float32BufferAttribute(this.positions,3))
-    g.setAttribute('normal',new T.Float32BufferAttribute(this.normals,3))
-    g.setAttribute('color',new T.Float32BufferAttribute(this.colors,3))
-    return g
-  }
-}
 
 // The platform skirt extends into the downhill side. A single flat deck
 // supports the animated pieces and keeps stairs aligned on steep terrain.
@@ -296,7 +239,7 @@ function gable(base,x,y,z,w,h,d,c){
   const angle=Math.atan2(h,w/2)
   const slant=hypot(h,w/2)
   for(const s of sides){
-    base.box(c,x+s*w*.25,y+h/2,z,slant+.18,.27,d,0,0,-s*angle)
+    base.box(c===terracotta?0xebcfac:c,x+s*w*.25,y+h/2,z,slant+.18,.27,d,0,0,-s*angle,c===terracotta?'tiles':'planks')
     base.tri(limestone,[x-w*.5,y,z+s*d*.5],[x+w*.5,y,z+s*d*.5],[x,y+h,z+s*d*.5])
   }
   base.box(terracotta,x,y+h,z,.3,.25,d+.09)
@@ -389,37 +332,83 @@ function grandstand({base,glow,deck:y}){
 }
 
 function market({base,glow,deck:y}){
-  base.box(0xc48a5e,0,y+1.7,-.67,22.6,3.4,9.53)
+  base.box(0xc48a5e,0,y+1.7,-.67,22.6,3.4,9.53,0,0,0,'planks')
   base.box(glass,0,y+3.98,-.67,22.65,1.47,9.62)
+  const fruit=new T.IcosahedronGeometry(1)
+  const fruitCol=[0xd54428,0xf3c03c,0x739640,0xefa04f,0xb6452d,0x9fac39]
   for(const s of sides){
     gable(base,5.89*s,y+5.86,0,11.87,2.68,15.89,copper)
+    for(const t of sides){
+      const u=5.89*s
+      base.bar(teal,[u,y+8.51,t*7.98],[u+5.94,y+5.89,t*7.98],.129)
+      base.bar(teal,[u,y+8.51,t*7.98],[u-5.94,y+5.89,t*7.98],.129)
+      if(s===t){
+        base.panel('shutter',u,y+7.441,t*7.976,1.99,.675,t===1?0:PI,teal)
+      }else{
+        // Enamel station clock in the opposite gable.
+        const z=t*8.041,h=y+7.18
+        base.tube(coal,u,h,z,.955,.955,.204,25,PI/2)
+        base.tube(chalk,u,h,z+t*.12,.829,.829,.062,25,PI/2)
+        for(let i=0;i<12;i++){
+          const a=i*PI/6
+          base.box(coal,u+.693*sin(a),h+.693*cos(a),z+t*.158,.046,.137,.035,0,0,-a)
+        }
+        base.bar(coal,[u,h,z+t*.176],[u-.412*t,h+.173,z+t*.176],.066)
+        base.bar(coal,[u,h,z+t*.178],[u+.597*t,h+.24,z+t*.178],.04)
+        base.tube(rust,u,h,z+t*.193,.069,.069,.062,9,PI/2)
+      }
+    }
+    for(let i=-4;i<=4;i++){
+      base.box(coal,s*11.416,y+2.99,i*1.524,.162,5.94,.121)
+      if(i<4)base.panel(i%2?'shutter':'bar',s*11.335,y+2.165,(i+.5)*1.524,1.37,1.88,s*PI/2)
+    }
     for(let i=-3;i<=3;i++){
       base.box(teal,i*3.8,y+3.02,s*7.2,.18,6.05,.18)
       base.box(terracotta,i*3.8,y+.56,s*7.2,.36,1.12,.36)
-      for(const j of sides)base.bar(teal,[i*3.8,y+4.71,s*7.2],[i*3.8+j*1.3,y+5.9,s*7.2],.114)
+      for(const j of sides)if(Math.abs(i+j)<=3){
+        base.bar(teal,[i*3.8,y+4.71,s*7.2],[i*3.8+j*1.3,y+5.9,s*7.2],.114)
+        base.bar(teal,[i*3.8,y+5.22,s*7.2],[i*3.8+j*1.31,y+5.22,s*7.2],.069)
+      }
       if(s===1)base.box(teal,i*3.8,y+5.88,0,.2,.24,15.59)
     }
     base.box(coal,0,y+5.91,7.36*s,23.95,.22,.34)
+    base.box(0x27545d,0,y+5.24,7.16*s,22.82,1.075,.086)
+    for(let i=-21;i<=21;i++)
+      base.box(i%5?0x927658:0xc39c6c,i*.523,y+5.241,7.222*s,.464,.927,.065)
+    base.box(teal,0,y+5.258,7.283*s,23.2,.058,.06)
+    base.box(teal,0,y+4.65,7.283*s,23.2,.195,.17)
     for(let j=0;j<6;j++){
       const x=-9.5+j*3.8
       const paint=[teal,rust,gold,0x648157,0x9f513d,0x2f7088][j]
       for(let i=0;i<8;i++){
         const cloth=i%2?chalk:paint
-        base.box(cloth,x-1.54+i*.44,y+3.85,s*6.15,.44,.16,2.84,s*.29)
-        base.box(cloth,x-1.54+i*.44,y+3.36,s*7.48,.44,.29,.09)
+        base.box(cloth,x-1.54+i*.44,y+3.85,s*6.15,.44,.16,2.84,s*.29,0,0,'cloth')
+        base.box(cloth,x-1.54+i*.44,y+3.36,s*7.48,.44,.29,.09,0,0,0,'cloth')
       }
-      base.box(timber,x,y+.62,s*6.41,3.3,1.24,1.68)
-      base.box(limestone,x,y+1.28,s*6.41,3.54,.17,1.88)
-      base.box(coal,x,y+2.26,4.68*s,3.18,2.57,.16)
+        base.box(timber,x,y+.443,s*6.72,3.3,.886,1.053,0,0,0,'planks')
+        base.box(limestone,x,y+.907,s*6.72,3.54,.137,1.26)
+      const yaw=s<0?PI:0
+      base.box(coal,x,y+2.26,5.01*s,3.18,2.57,.16)
+      base.panel(j===1||j===4?'bar':'fruit',x,y+2.246,5.463*s,3.48,2.46,yaw)
+      base.panel(j===1?'bakery':j===4?'deli':'produce',x,y+3.296,s*7.54,2.56,.376,yaw)
+        base.panel('price',x,y+.522,s*7.27,.673,.668,yaw)
+      base.box(0xd2a368,x,y+.169,s*7.254,3.32,.09,.09)
       for(let i=0;i<3;i++){
         const u=x+(i-1)*1.06
-        base.box(0xb68254,u,y+1.45,s*6.51,.97,.26,1.37)
-        for(const dz of sides)for(const dx of sides)
-          base.shape(new T.IcosahedronGeometry(.23),[0xda3e2a,0xffc63e,0x74af3f,0xe47030][(i+j)%4],
-            u+dx*.2,y+1.67,s*6.52+dz*.3)
+          base.box(0xb68254,u,y+1.058,s*6.713,.97,.237,1.12,.16*s,0,0,'planks')
+          base.box(0x854928,u,y+1.096,s*7.246,.957,.179,.056)
+          base.box(chalk,u,y+1.099,s*7.288,.33,.142,.028)
+        for(let k=0;k<16;k++){
+          const a=k%4,b=Math.floor(k/4)
+          const r=.1+.02*sin(k*6.12+j)
+          const colour=fruitCol[(i+j+(k%11===0?1:0))%6]
+          base.shape(fruit,j===1?0xb87a36:colour,u+(a-1.5)*.22+.036*sin(k*2),
+              y+1.202+.048*b+.033*cos(k),s*(7.09-b*.252+.027*cos(a)),r,r*1.04,j===1?.191:r*1.2)
+        }
       }
-      base.bar(coal,[x,y+5.9,7.09*s],[x,y+4.97,7.09*s],.034)
-      glow.tube(gold,x,y+4.87,7.09*s,.16,.09,.32,8)
+      base.bar(coal,[x,y+5.9,7.73*s],[x,y+4.59,7.73*s],.034)
+      base.tube(teal,x,y+4.51,7.73*s,.268,.093,.23,11)
+      glow.tube(0xffdca2,x,y+4.354,7.73*s,.107,.151,.132,9)
     }
   }
 }
@@ -447,7 +436,7 @@ function lettering(group,place,y){
 const models={wheel,dome,mill,fort,grandstand,abbey,market}
 
 export function landmarks(scene,w){
-  const material=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide})
+  const material=harbourMaterial()
   const illuminated=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide})
   const objects=[]
   for(const place of w.places){
@@ -472,7 +461,7 @@ export function landmarks(scene,w){
         z-width*u*sin(yaw)+depth*v*cos(yaw))-group.position.y
       min=Math.min(min,h);max=Math.max(max,h)
     }
-    const base=new Part(),glow=new Part(),deck=max+.18
+    const base=new Part(),glow=new Part(),deck=place.deck===undefined?max+.18:place.deck-group.position.y
     plaza(base,width,depth,deck,deck-min+.83,type==='mill'||type==='dome')
     const animate=models[type]({base,glow,mesh,glowing,deck,material,add})
     mesh(base)
@@ -481,6 +470,7 @@ export function landmarks(scene,w){
     objects.push({group,animate})
   }
   return (p,q,time,game)=>{
+    material.userData.dusk.value=1-T.MathUtils.smoothstep(game.daylight,.14,.57)
     illuminated.color.setScalar(.89+1.47*(1-(game?.daylight??1)))
     for(const {group,animate} of objects){
       group.visible=(p.x-group.position.x)**2+(p.z-group.position.z)**2<(q.range+38)**2

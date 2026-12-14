@@ -119,6 +119,10 @@ export function recoverPerson(sim,a,dt){
   a.hit=max(0,(a.hit||0)-dt*1.65)
   const v=a.impact
   if(!v)return false
+  if(a.bench){
+    a.x=a.bench.approach.x;a.z=a.bench.approach.z
+    a.sit=0;a.bench=null;a.seatCooldown=sim.time+23
+  }
   const x=a.x+dt*v.vx,z=a.z+dt*v.vz
   if(walkable(sim.world,x,a.z))a.x=x
   else v.vx=0

@@ -1,17 +1,24 @@
 import * as T from 'three'
-import {images,texture} from './assets.js'
+import {images,texture,baked} from './assets.js'
 import {displayAtlas} from './shopDisplays.js'
+import {trafficLighting} from './roadLight.js'
 
 // Keep one material per merged block. The response atlas marks panes in red
 // and holds roughness and metallic response in its other channels.
 export const daylight={value:new T.Vector2(1,0)}
+export const shopReflection={
+  displayMap:{value:null},displayPlane:{value:new T.Vector4()},
+  displayBounds:{value:new T.Vector4()},displayEye:{value:new T.Vector3()},
+  displayMatrix:{value:new T.Matrix4()}
+}
 
 export function finishFacade(material) {
   if(!images.stucco||!images.terracotta||!images.palermo)return
   const plaster=texture('stucco'),tiles=texture('terracotta'),skyline=texture('palermo')
-  const displays=displayAtlas()
+  const displays=baked('displays',true,2)||displayAtlas()
   material.onBeforeCompile=shader=>{
-    Object.assign(shader.uniforms,{
+    trafficLighting(shader)
+    Object.assign(shader.uniforms,shopReflection,{
       lucentePlaster:{value:plaster},lucenteTiles:{value:tiles},lucenteSkyline:{value:skyline},
       facadeDay:daylight,lucenteDisplays:{value:displays}
     })
@@ -23,6 +30,10 @@ export function finishFacade(material) {
       facadeInfo=facade;`)
     shader.fragmentShader=varyings+`
       uniform sampler2D lucentePlaster,lucenteTiles,lucenteSkyline,lucenteDisplays;
+      uniform sampler2D displayMap;
+      uniform vec4 displayPlane,displayBounds;
+      uniform mat4 displayMatrix;
+      uniform vec3 displayEye;
       uniform vec2 facadeDay;
       // Trace through an individual glass shop bay, bounded by the floor,
       // ceiling and side returns. The ray stops at the far wall.
@@ -100,6 +111,20 @@ export function finishFacade(material) {
             vec2 slope=vec2(-dot(viewDir,right),viewDir.y)/max(.085,incidence);
             vec3 rear=shopRoom(map,atlasPx,slope*.76);
             room=rear*mix(vec3(1.55,1.09,.65),vec3(.99,.96,.89),day)+totalSpecular*.42;
+            if(displayBounds.w>0. && distance(cameraPosition,displayEye)<.003){
+              vec2 offset=facadePosition.xz-displayPlane.zw;
+              float planeDistance=abs(dot(offset,displayPlane.xy));
+              float sideOffset=abs(dot(offset,vec2(displayPlane.y,-displayPlane.x)));
+              if(planeDistance<.415&&sideOffset<displayBounds.x+.045&&dot(n.xz,displayPlane.xy)>.99){
+                vec4 pos=displayMatrix*vec4(facadePosition,1.);
+                vec2 uv=pos.xy/max(.01,pos.w)*.5+.5;
+                vec2 falloff=abs(uv-.5);
+                float edge=1.-smoothstep(.462,.5,max(falloff.x,falloff.y));
+                float blend=displayBounds.w*edge*(1.-smoothstep(13.,22.,length(cameraPosition-facadePosition)));
+                vec3 local=textureLod(displayMap,uv+(lime.rg-.17)*(.002+damp*.009),0.).rgb;
+                glow=mix(glow,local*(.39+.22*fresnel),blend);
+              }
+            }
           }else if(atlasPx.y<1024.){
             // Keep reflected sky and interior furnishings neutral on
             // houses with brightly coloured plaster.
@@ -108,6 +133,8 @@ export function finishFacade(material) {
           vec3 pane=room*(.82-.49*fresnel)+glow*(.48+.88*fresnel);
           outgoingLight=mix(outgoingLight,pane,glass);
         }
+        vec3 mobile=trafficAt(facadePosition.xz);
+        outgoingLight+=mobile*(1.-smoothstep(.31,3.7,facadeInfo.x))*(diffuseColor.rgb*.88+vec3(.045));
         #include <opaque_fragment>`)
   }
 }

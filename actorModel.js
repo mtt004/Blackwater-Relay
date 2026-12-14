@@ -1,4 +1,7 @@
 import * as T from 'three'
+import {baked} from './assets.js'
+import {finishShader} from './vehicleLight.js'
+import {trafficLighting} from './roadLight.js'
 
 export const TAU=Math.PI*2, sides=[-1,1]
 export const material=(color,rough=.7,metal=0,light=0,role)=>({color:new T.Color(color),rough,metal,light,role})
@@ -12,9 +15,52 @@ export const cloth=material(0xffffff,.84,0,0,'cloth'), denim=material(0xffffff,.
 export const signal=material(0xff1e0d,.19,.22,2.6)
 const palette=new Map()
 
+// Two tintable face maps share a small strip above the jacket weave.
+// Parameterise them by lateral distance and chin height in metres so the
+// brow, sockets and stubble wrap each head's individual profile.
+function complexion(ctx,rand){
+  const w=136,h=80
+  for(const stubble of [false,true]){
+    const img=ctx.createImageData(w,h)
+    for(let v=0,i=0;v<h;v++)for(let u=0;u<w;u++){
+      const x=Math.abs((u-68)/638),y=1.756-v*.0032
+      const smudge=(dx,dy,a,b)=>Math.exp(-(((x-dx)/a)**2+((y-dy)/b)**2))
+      const hollow=smudge(.035,1.641,.023,.014)
+      const cheek=smudge(.049,1.612,.029,.019)
+      const temple=smudge(.088,1.657,.024,.061)
+      const jaw=smudge(.062,1.564,.038,.024)
+      const chin=smudge(0,1.547,.023,.011)
+      const lip=smudge(.021,1.565,.027,.011)
+      const nose=smudge(.009,1.589,.018,.007)
+      const warmth=cheek*.8+lip+nose*.53
+      const shade=243-46*hollow-22*jaw-21*temple-39*nose-26*lip+8*chin+rand()*12
+      let beard=0
+      if(stubble){
+        const cut=1.555+Math.max(0,x-.019)**1.36*2.12
+        const hair=Math.min(1,Math.max(0,(cut-y+.008)/.016))
+        const upper=smudge(.016,1.578,.017,.005)*.9+smudge(.026,1.569,.005,.013)*.52
+        beard=Math.min(1,hair+upper)*(.28+rand()*.38)
+      }
+      img.data[i++]=shade*(1-beard)
+      img.data[i++]=(shade-20*warmth)*(1-beard*.91)
+      img.data[i++]=(shade-15*warmth)*(1-beard*.79)
+      img.data[i++]=255
+    }
+    ctx.putImageData(img,stubble?214:70,4)
+  }
+  const lock=ctx.createImageData(136,80)
+  for(let v=0,i=0;v<80;v++)for(let u=0;u<136;u++){
+    const strand=u+.0018*(v-30)**2+Math.sin(v*.064+u*.111)*1.15
+    const n=188+30*Math.sin(strand*.46)+33*Math.sin(strand*1.91)+rand()*26
+    lock.data[i++]=lock.data[i++]=lock.data[i++]=n
+    lock.data[i++]=255
+  }
+  ctx.putImageData(lock,358,4)
+}
+
 // A single local atlas covers small graphics and fabric. Colours remain tintable
 // per person/car. Keep a plain white margin for untextured geometry.
-function atlas(){
+export function actorAtlas(){
   if (typeof document==='undefined') return null
   const canvas=document.createElement('canvas')
   canvas.width=canvas.height=1024
@@ -59,6 +105,7 @@ function atlas(){
   }
   canvasGrain(8,92,488,448,false)
   canvasGrain(8,556,488,460,true)
+  complexion(ctx,rand)
   ctx.lineWidth=2
   for(const x of [60,244,428]){
     ctx.strokeStyle='#a9a9a9';ctx.beginPath();ctx.moveTo(x,92);ctx.lineTo(x,534);ctx.stroke()
@@ -85,26 +132,49 @@ function atlas(){
 
 let body
 const matte=new T.MeshLambertMaterial({vertexColors:true})
-const tint=new T.MeshStandardMaterial({color:0x29485b,roughness:.069,metalness:.28,transparent:true,opacity:.48,depthWrite:false})
+const tint=new T.MeshStandardMaterial({color:0x182c3b,roughness:.069,metalness:.28,transparent:true,opacity:.49,depthWrite:false})
 // Retain skylight glints on tinted glass at grazing angles.
 tint.onBeforeCompile=shader=>{
+  finishShader(shader)
   shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
-    float glassFace=max(0.,dot(normal,normalize(vViewPosition)));
-    diffuseColor.a += (1.-diffuseColor.a)*pow(1.-glassFace,3.);
-    outgoingLight+=totalSpecular*(1.86/diffuseColor.a-1.);
+    float glassFace=clamp(dot(normal,normalize(vViewPosition)),0.,1.);
+    float edge=pow(1.-glassFace,3.);
+    diffuseColor.a += (1.-diffuseColor.a)*edge;
+    outgoingLight+=totalSpecular*(1.33/diffuseColor.a-1.);
+    outgoingLight+=carReflection(vViewPosition,normal)*(.13+.67*edge);
     #include <opaque_fragment>
   `)
 }
 function opaque(){
   if(body)return body
-  body=new T.MeshStandardMaterial({vertexColors:true,map:atlas()})
+  const map=baked('garments',true,4)||actorAtlas()
+  if(map)map.flipY=false
+  body=new T.MeshStandardMaterial({vertexColors:true,map})
   body.onBeforeCompile=shader=>{
-    shader.vertexShader='attribute vec3 surface; varying vec3 vSurface;\n'+shader.vertexShader
+    finishShader(shader)
+    trafficLighting(shader)
+    shader.vertexShader='attribute vec4 surface; varying vec4 vSurface;\n'+shader.vertexShader
       .replace('#include <color_vertex>','#include <color_vertex>\n vSurface=surface;')
-    shader.fragmentShader='varying vec3 vSurface;\n'+shader.fragmentShader
+    shader.fragmentShader='varying vec4 vSurface;\n'+shader.fragmentShader
       .replace('#include <roughnessmap_fragment>','float roughnessFactor=vSurface.x;')
       .replace('#include <metalnessmap_fragment>','float metalnessFactor=vSurface.y;')
       .replace('#include <emissivemap_fragment>','totalEmissiveRadiance+=diffuseColor.rgb*vSurface.z*4.;')
+      .replace('#include <opaque_fragment>',`
+        float rim=1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.);
+        if(vSurface.w>.87){
+          vec3 coat=carReflection(vViewPosition,normal);
+          float clear=.056+.56*pow(rim,3.2);
+          outgoingLight=outgoingLight*(.91-.39*rim)+coat*clear;
+          outgoingLight+=coat*diffuseColor.rgb*.25;
+        }else if(vSurface.w>.51){
+          // Soft, warm bounce on skin in the shade and at the silhouette.
+          outgoingLight+=diffuseColor.rgb*vec3(.11,.061,.045)*(1.+rim*rim);
+        }else if(vSurface.w>.2){
+          outgoingLight+=vec3(.044,.047,.05)*rim*rim*(.19+surroundings.x);
+        }
+        vec3 worldPt=cameraPosition-(vec4(vViewPosition,0.)*viewMatrix).xyz;
+        outgoingLight+=trafficAt(worldPt.xz)*(diffuseColor.rgb*.54+vec3(.022+.047*rim));
+        #include <opaque_fragment>`)
   }
   return body
 }
@@ -144,7 +214,9 @@ export class Model {
     this.colors.push(col.r*shade,col.g*shade,col.b*shade)
     if (!this.far){
       this.uv.push(u/1024,v/1024)
-      this.props.push(Math.round(c.rough*255),Math.round(c.metal*255),Math.round(c.light*63.75))
+      const finish=c===paint||c.rough<.24&&c.metal>.29?255:
+        c===skin?170:c===denim||c===cloth?85:0
+      this.props.push(Math.round(c.rough*255),Math.round(c.metal*255),Math.round(c.light*63.75),finish)
       this.joints.push(this.current,0,0,0)
     }
     return i
@@ -216,7 +288,7 @@ export class Model {
     geometry.computeVertexNormals()
     if(!this.far){
       geometry.setAttribute('uv',new T.Float32BufferAttribute(this.uv,2))
-      geometry.setAttribute('surface',new T.Uint8BufferAttribute(this.props,3,true))
+      geometry.setAttribute('surface',new T.Uint8BufferAttribute(this.props,4,true))
       geometry.setAttribute('skinIndex',new T.Uint8BufferAttribute(this.joints,4))
       const weights=new Uint8Array(this.joints.length)
       for(let i=0;i<weights.length;i+=4)weights[i]=255
@@ -278,6 +350,7 @@ export function instantiate(key,far,build,colors,plate=0){
     mesh.castShadow=mesh.receiveShadow=true
     group.add(mesh)
     if(windows)group.add(new T.Mesh(windows.clone(),tint))
+    for(const part of group.children)part.layers.set(2)
   }
   return group
 }

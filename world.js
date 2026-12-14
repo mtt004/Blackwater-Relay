@@ -1,4 +1,5 @@
 import {expand} from './region.js'
+import {sidewalkProfiles} from './junctions.js'
 
 export const clamp = (n,a,b)=>Math.max(a,Math.min(b,n))
 export function random(seed){
@@ -27,6 +28,13 @@ export function height(x,z,d=shore(x,z)){
   return smooth(d/23)*1.65+smooth(d/174)*country
 }
 export const bounds={left:-1620,right:1620,top:-1620,bottom:540}
+// Signed distance along each dock from its shoreline origin. The inshore
+// landing clears the promenade before a shallow slope down to the boats.
+export const pierDeck=along=>1.457+.34*clamp((-along-13)/10,0,1)
+export function pierApproach(x,z,dock){
+  const base=height(x,z)+.014
+  return base+(pierDeck(-28)-base)*smooth((z-dock.z+33)/5)
+}
 export function district(x,z){
   if(shore(x,z)<0)return 'Mare Azzurro'
   if(z< -945&&x< -400)return 'Costa Selvaggia'
@@ -92,6 +100,7 @@ export function makeWorld(){
   ridge(30,31,-5,22);ridge(31,32,-14,10);ridge(32,33,5,12);ridge(33,34,-4,-9)
   ridge(31,35,-7,3);ridge(35,33,3,-16)
   const ids=expand(nodes,roads)
+  const walks=sidewalkProfiles(roads)
   for(const road of roads)if(road.region)
     for(let i=1;i<road.points.length;i++)segments.push({p:road.points[i-1],q:road.points[i],road})
   const cell=48
@@ -106,6 +115,16 @@ export function makeWorld(){
       }
   }
   for(const s of segments)add(streets,s,s.p.x,s.p.z,28)
+  // A wider carriageway can reach past the closest centreline at a fork.
+  // Check every local segment before placing street furniture.
+  function clearOfRoads(x,z,margin){
+    for(const {p,q,road} of streets.get(key(x,z))||[]){
+      const dx=q.x-p.x,dz=q.z-p.z
+      const t=clamp(((x-p.x)*dx+(z-p.z)*dz)/(dx*dx+dz*dz),0,1)
+      if((x-p.x-t*dx)**2+(z-p.z-t*dz)**2<(road.width*.5+margin)**2)return false
+    }
+    return true
+  }
   function nearest(x,z){
     let dist=Infinity,road=null,point=null
     for(const s of streets.get(key(x,z))||[]){
@@ -136,7 +155,12 @@ export function makeWorld(){
     return docks.find(d=>abs(x-d.x)<3.1+r && z>d.z-28-r && z<d.z+27+r)
   }
   function blocked(x,z,r=.3){return solid(x,z,r)||(shore(x,z)<r&&!pier(x,z,-r))}
-  function floor(x,z){return pier(x,z)?max(1.45,height(x,z)):height(x,z)}
+  function floor(x,z){
+    const dock=pier(x,z)
+    if(dock)return pierDeck(z-dock.z)
+    if(z>175)for(const d of docks)if(abs(d.x-x)<2.9&&z<=d.z-28&&z>d.z-33)return pierApproach(x,z,d)
+    return pavedHeight(x,z)??height(x,z)
+  }
   const places=[
     ['wheel','Ruota del Sole',-1267,90,1.976,22,38,12],
     ['dome','Osservatorio Falco',286,-1160,-1.082,17,22,21],
@@ -203,8 +227,52 @@ export function makeWorld(){
   }
   for(const b of lots)if(b.style==='hotel'&&b.x>-36&&b.x<0)b.height=22.75
   const campanile={x:-109,z:-28,width:9,depth:9,s:0,c:1}
+  // Beach concessions follow the promenade. Preserve clear approaches to
+  // every landing stage and register the actual pavilion footprints.
+  const pavilions=[
+    ['lido',-452,42],['baths',-390,44],['cafe',-313,43],['baths',-234,41],
+    ['lido',-171,40],['cafe',10,42],['lido',64,44],['baths',95,42],
+    ['cafe',174,41],['baths',250,42],['lido',286,42]
+  ].map(([type,x,setback],i)=>{
+    const yaw=Math.atan2(beachLine(x-4)-beachLine(x+4),8)
+    const b={type,x,z:beachLine(x)-setback,yaw,c:cos(yaw),s:sin(yaw),
+      width:type==='baths'?8.68:type==='cafe'?7.26:6.18,depth:type==='baths'?2.84:4.42,seed:41+i*23}
+    b.base=height(x,b.z)-.085
+    add(grid,b,b.x,b.z,14)
+    return b
+  })
   add(grid,campanile,campanile.x,campanile.z,13)
+  const market=places.find(b=>b.type==='market')
+  const courts=[market,...pavilions]
+  const paving=new Map()
+  for(const court of courts){
+    const plaza=court===market
+    court.curb=plaza?14.5:court.width/2+(court.type==='cafe'?3.7:2.32)
+    court.from=plaza?-9.8:-2.83
+    court.to=plaza?19.3:court.type==='baths'?5.26:6.22
+    add(paving,court,court.x,court.z,plaza?27:12)
+  }
+  market.deck=0
+  for(const u of [-12,0,12])for(const v of [-8,0,8])
+    market.deck=max(market.deck,height(market.x+market.c*u+market.s*v,market.z-market.s*u+market.c*v)+.18)
+  function courtY(court,u,v,x,z){
+    const y=height(x,z)+.018
+    if(court!==market)return y
+    // Almost level by the stalls, sloping down to the adjoining pavement.
+    const away=max(0,(abs(u)-11.85)/2.64,(v-8.12)/10.5,(-v-8)/1.8)
+    return y+max(0,court.deck-y-.042)*(1-smooth(away))
+  }
+  function pavedHeight(x,z){
+    const cells=paving.get(key(x,z))
+    if(!cells)return
+    for(const court of cells){
+      const u=(x-court.x)*court.c-(z-court.z)*court.s
+      const v=(x-court.x)*court.s+(z-court.z)*court.c
+      if(abs(u)<=court.curb&&v>=court.from&&v<=court.to)return courtY(court,u,v,x,z)
+    }
+  }
   const spawn={x:-11,z:140.45,yaw:1.47}
-  return {nodes,roads,ids,lots,docks,moorings,places,campanile,spawn,blocked,solid,nearest,height:floor,pier,shore,
+  return {nodes,roads,walks,ids,lots,pavilions,courts,pavedHeight,courtY,docks,moorings,places,campanile,spawn,
+    blocked,solid,nearest,clearOfRoads,height:floor,pier,shore,
     seaLimit:2150,seaCenter:{x:0,z:-425}}
 }

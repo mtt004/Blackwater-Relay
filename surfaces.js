@@ -3,6 +3,7 @@ import {texture} from './assets.js'
 import {bounds} from './world.js'
 import {reflection} from './reflection.js'
 import {streetDecals} from './streetDecals.js'
+import {trafficLighting} from './roadLight.js'
 
 // Keep the pavement's occlusion, streetlamps and shop spill in separate
 // channels. Batching them here keeps the number of runtime lights constant.
@@ -14,7 +15,7 @@ function streetAtlas(w){
   ctx.translate(-left,-top)
   ctx.fillStyle='#ff0000'
   ctx.fillRect(left,top,canvas.width,canvas.height)
-  for(const b of [...w.lots,...w.places]){
+  for(const b of [...w.lots,...w.places,...w.pavilions]){
     ctx.save()
     ctx.translate(b.x,b.z)
     ctx.rotate(-b.yaw)
@@ -43,6 +44,8 @@ function streetAtlas(w){
   for(const {x,z,yaw} of w.lamps){
     pool(x+Math.sin(yaw)*2.7,z+Math.cos(yaw)*2.7,yaw,11,9.5,'#00ff00')
   }
+  for(const b of w.pavilions)if(b.type!=='baths')
+    pool(b.x+b.s*3.5,b.z+b.c*3.5,b.yaw,b.width,6,'#0000ea')
   const map=new T.CanvasTexture(canvas)
   map.flipY=false
   return map
@@ -52,6 +55,7 @@ const lighting=`
   vec3 localLight=texture2D(streetLight,(worldPoint.xz+vec2(1620.))/vec2(3240.,2160.)).rgb;
   float shaded=localLight.r;
   vec3 spill=(localLight.g*vec3(.94,.61,.31)+localLight.b*vec3(.79,.39,.16))*night;
+  vec3 vehicles=trafficAt(worldPoint.xz);
 `
 
 const stoneColour=`
@@ -95,6 +99,7 @@ const relief=`
 
 const sheen=`
   outgoingLight=outgoingLight*shaded+diffuseColor.rgb*spill*.87;
+  outgoingLight+=vehicles*(diffuseColor.rgb*1.56+vec3(.041+.17*film));
   if(mirrorLight>.0){
     vec4 reflected=mirrorMatrix*vec4(worldPoint,1.);
     vec2 uv=.5+.5*reflected.xy/max(.001,reflected.w);
@@ -118,6 +123,7 @@ function streetMaterial(uniforms,key,scale,strength){
   mat.normalScale.setScalar(strength)
   mat.customProgramCacheKey=()=>key
   mat.onBeforeCompile=shader=>{
+    trafficLighting(shader)
     Object.assign(shader.uniforms,uniforms)
     shader.vertexShader='varying vec3 worldPoint; varying vec2 roadCoords;\n'+shader.vertexShader
       .replace('#include <begin_vertex>','#include <begin_vertex>\n worldPoint=position; roadCoords=uv;')
@@ -152,6 +158,12 @@ const biome=`
   vec3 field=brush*vec3(.89,1.26,1.08)*clamp(.46+4.7*broad.g,.43,1.43);
   vec3 alpine=mix(detail*vec3(.57,.71,1.68),broad*vec3(.96,1.15,1.61),.51)*clamp(.61+3.1*brush.g,.5,1.38);
   vec3 coast=grain*vec3(3.56,3.25,2.83)*clamp(.82+detail.r*1.7,.73,1.22);
+  // Small-scale grains and smooth wet sand below the swash line.
+  vec3 fine=texture2D(beach,mat2(.86,.41,-.41,.86)*world).rgb;
+  float ridges=sin(world.y*52.+world.x*12.+detail.r*27.+brush.g*3.9);
+  float nearSand=1.-smoothstep(4.,23.,length(cameraPosition-worldPoint));
+  float grainLight=clamp(.49+fine.g*3.16,.61,1.47);
+  coast*=mix(1.,grainLight+ridges*.029,nearSand);
   vec3 soil=mix(mix(field,alpine,min(1.,mineral+.13)),coast,salt)*ground;
   if(vMapUv.x>0.){
     // Shoulders share the terrain's texture coordinates. The first
@@ -162,7 +174,7 @@ const biome=`
     soil=mix(soil,gravel,exposed)*mix(1.,.44,vMapUv.y);
   }
   diffuseColor.rgb*=soil;
-  diffuseColor.rgb*=mix(.56,1.,smoothstep(.65,1.55,worldPoint.y));
+  diffuseColor.rgb*=mix(.54,1.,smoothstep(.36,1.42,worldPoint.y+.32*(detail.r-.1)));
 `
 const stripe=`
   float flecks=texture2D(roadAggregate,worldPoint.xz/2.).g;
@@ -190,6 +202,7 @@ function groundMaterial(uniforms,key,colour){
   const mat=new T.MeshLambertMaterial({vertexColors:true,map:key==='paint'?streetDecals():texture(key)})
   mat.customProgramCacheKey=()=>'ground-'+key
   mat.onBeforeCompile=shader=>{
+    trafficLighting(shader)
     Object.assign(shader.uniforms,uniforms)
     shader.vertexShader='varying vec3 worldPoint;\n'+shader.vertexShader
       .replace('#include <begin_vertex>','#include <begin_vertex>\n worldPoint=position;')
@@ -203,7 +216,7 @@ function groundMaterial(uniforms,key,colour){
       .replace('#include <map_fragment>',lighting+colour)
       .replace('#include <color_fragment>','diffuseColor.rgb*=1.-wet*.24;')
       .replace('#include <opaque_fragment>',`
-        outgoingLight=outgoingLight*shaded+diffuseColor.rgb*spill*.71;
+        outgoingLight=outgoingLight*shaded+diffuseColor.rgb*(spill*.71+vehicles*1.19);
         ${key==='paint'?wetPaint:''}
         #include <opaque_fragment>`)
   }

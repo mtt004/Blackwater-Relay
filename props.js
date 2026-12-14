@@ -5,9 +5,12 @@ import {canvasMap} from './streets.js'
 import {plant,plantMaterials,vegetation,atlasUv} from './plants.js'
 import {tile} from './plantAtlas.js'
 import {floorAt} from './contact.js'
+import {signalSite} from './junctions.js'
+import {beachSet,parasol} from './beach.js'
+import {seafront,fitPier} from './seafront.js'
 const {sin,cos,PI}=Math
 const tau=PI*2
-function model(type){
+function model(type,far=false){
   const list=[]
   const rng=random(1642)
   function shape(geometry,x,y,z,color,rx=0,ry=0,rz=0,grain=color===wood?tile.wood:tile.plain){
@@ -88,34 +91,38 @@ function model(type){
     }
     for(let i=0;i<4;i++)box(0,.588,.14*i-.21,1.96,.059,.12,wood)
     for(let i=0;i<3;i++)box(0,.75+.14*i,-.175-.014*i,1.96,.114,.049,wood,-.1)
-  }else if(type==='shade'||type==='beach'||type==='coral'){
+  }else if(parasol(type)){
+    beachSet(type,far,{box,cyl,shape,wood,iron,light,zinc})
+  }else if(type==='shade'){
     cyl(0,1.24,0,.038,.04,2.66,wood)
     for(let i=0;i<12;i++){
-      const tint=i%2?light:type==='beach'?0x249caa:0xde4a30
+      const tint=i%2?light:0xb43b27
       shape(new T.CylinderGeometry(.045,1.47,.41,4,1,true,i*PI/6,PI/6),0,2.43,0,tint)
       shape(new T.CylinderGeometry(1.468,1.49,.129,4,1,true,i*PI/6,PI/6),0,2.164,0,tint)
     }
     cyl(0,2.72,0,.059,.084,.145,iron)
-    if(type==='shade'){
-      cyl(0,.92,0,.52,.52,.062,light,12)
-      for(let s of [-1,1]){
-        box(s*.85,.61,0,.42,.07,.45,0x478592)
-        box(s*1.06,.88,0,.06,.56,.45,0x478592)
-        for(let q of [-1,1])box(s*.85,.35,q*.18,.076,.54,.055,iron)
-      }
-    }else{
-      for(let s of [-1,1]){
-        box(s*1.1,.25,.66,.8,.09,1.89,light)
-        for(let side of [-1,1]){
-          box(s*1.1,.098,.6+side*.78,.69,.388,.08,wood)
-          box(s*1.1+side*.38,.234,.67,.064,.112,1.91,wood)
-        }
-        box(s*1.1,.465,-.6,.8,.127,.86,light,.5)
-        if(type==='beach'&&s<0)box(s*1.1,.304,.617,.74,.022,.872,0x236a7c)
+    cyl(0,.877,0,.52,.52,.062,light,24)
+    cyl(0,.851,0,.529,.526,.034,iron,24)
+    for(const s of [-1,1]){
+      cyl(s*.283,.916,.066,.096,.098,.015,light,12)
+      cyl(s*.283,.961,.066,.055,.048,.081,s===1?0x205773:0xcf783d,10)
+      cyl(s*.283,1.003,.066,.047,.047,.004,0x4a301f,10)
+    }
+    for(const s of [-1,1]){
+      for(let i=0;i<5;i++)box(s*.868,.565,(i-2)*.092,.451,.041,.08,wood)
+      for(let i=0;i<3;i++)box(s*(1.106+.013*i),.818+i*.102,0,.038,.081,.465,wood,0,0,-.124*s)
+      for(const q of [-1,1]){
+        box(s*.844,.516,q*.202,.497,.049,.039,iron)
+        cyl(s*.674,.322,q*.203,.019,.025,.471,iron,6,0,0,-.112*s)
+        cyl(s*1.097,.586,q*.203,.02,.023,.994,iron,6,0,0,-.126*s)
       }
     }
   }else if(type==='pier'){
-    box(0,1.23,0,6.16,.35,55,0x50392b)
+    const beam=(x,y,width,thick,color)=>{
+      for(const [a,b] of [[-27.5,-22.5],[-22.5,-12.5],[-12.5,27.5]])
+        box(x,y,(a+b)/2,width,thick,b-a,color)
+    }
+    beam(0,1.23,6.16,.35,0x50392b)
     const plank=new T.PlaneGeometry(3.104,.292)
     for(let i=-90;i<=90;i++){
       const seam=[-.6,1.15,0,.68,-1.15][(i+90)%5]
@@ -126,8 +133,8 @@ function model(type){
       }
     }
     for(const s of [-1,1]){
-      box(3.098*s,1.405,0,.101,.131,55,wood)
-      box(2.69*s,1.455,0,.112,.015,55,0x755642)
+      beam(3.098*s,1.405,.101,.131,wood)
+      beam(2.69*s,1.455,.112,.015,0x755642)
       for(let i=-26;i<=26;i+=2)box(2.69*s,1.465,i,.061,.01,.069,0xa79074)
     }
     for(let s of [-1,1])for(let i=-26;i<28;i+=6){
@@ -224,12 +231,14 @@ function model(type){
     box(0,22.6,2,2.47,1.14,3.23,0x344858)
     box(0,17,21,.1,13,.1,iron)
   }
-  return mergeGeometries(list)
+  const geometry=mergeGeometries(list)
+  return type==='pier'?fitPier(geometry):geometry
 }
 
 export function streetLife(scene,w,sim){
   const rand=random(2997),items={},signals=[]
   w.lamps=[]
+  w.benches=[]
   w.signals=signals
   const plants=plantMaterials()
   const mat=new T.MeshLambertMaterial({map:plants.map,vertexColors:true,side:T.DoubleSide})
@@ -237,19 +246,30 @@ export function streetLife(scene,w,sim){
   const obstacles=new Map()
   function slope(object,x,z,yaw){
     const s=sin(yaw),c=cos(yaw)
-    object.rotation.set(-Math.atan((height(x+s,z+c)-height(x-s,z-c))*.5),yaw,
-      Math.atan((height(x+c,z-s)-height(x-c,z+s))*.5),'YXZ')
+    object.rotation.set(-Math.atan((w.height(x+s,z+c)-w.height(x-s,z-c))*.5),yaw,
+      Math.atan((w.height(x+c,z-s)-w.height(x-c,z+s))*.5),'YXZ')
   }
   function place(type,x,z,yaw=0,scale=1,y=height(x,z)){
     if(type==='lamp')w.lamps.push({x,y,z,yaw,scale})
-    if(type==='bench'||type==='pot'||type==='shade'){
+    if(parasol(type)){
+      y=floorAt(w,x,z).y
+      slope(dummy,x,z,yaw)
+      const c=cos(yaw),s=sin(yaw)
+      for(const u of [-1.082,1.082])for(const n of [-.62,0,.62]){
+        const v=.287+n+Math.sign(u)*.21*(type==='beach'?1:-1)
+        obstacle(x+(c*u+s*v)*scale,z+(-s*u+c*v)*scale,.406*scale)
+      }
+    }else if(type==='bench'||type==='pot'||type==='shade'){
       const foot=type==='bench'?.13:type==='pot'?.05:.094
       y=floorAt(w,x,z).y-foot
+      if(type==='shade')for(const s of [-1,1])obstacle(x+s*.87*cos(yaw),z-s*.87*sin(yaw),.29)
       slope(dummy,x,z,yaw)
     }else dummy.rotation.set(0,yaw,0)
     dummy.position.set(x,y,z);dummy.scale.setScalar(scale);dummy.updateMatrix()
     ;(items[type]??=[]).push({x,z,m:dummy.matrix.clone()})
-    const r=({fir:.23,limestone:1.85,vine:.81,palm:.21,pine:.21,cypress:.24,lighthouse:3.85,pot:.43,bench:.6,lamp:.09,signal:.13,shade:.56,beach:.18,coral:.18,crane:3})[type]
+    if(type==='bench')w.benches.push({x,z,yaw,y:y+.618,
+      approach:{x:x+1.055*sin(yaw),z:z+1.055*cos(yaw)}})
+    const r=({fir:.23,limestone:1.85,vine:.81,palm:.21,pine:.21,cypress:.24,lighthouse:3.85,pot:.43,bench:.6,lamp:.09,signal:.13,shade:.56,beach:.18,coral:.18,furled:.18,crane:3})[type]
     if(type==='cargo'||type==='freight'){
       for(const dz of [-1.85,0,1.85])obstacle(x,z+dz,1.24)
     }
@@ -272,13 +292,14 @@ export function streetLife(scene,w,sim){
     const h=width/2
     for(const side of [-1,1]){
       const node=side===1?road.a:road.b
-      const start=side===1?points[0]:points.at(-1)
-      const yaw=start.yaw+(side===1?0:PI)
       if(sim.outgoing[node].length>=3){
-        const x=start.x+sin(yaw)*8.4+cos(yaw)*(h+.62)
-        const z=start.z+cos(yaw)*8.4-sin(yaw)*(h+.62)
-        place('signal',x,z,yaw)
-        signals.push({x,z,yaw,node})
+        const site=signalSite(w,road,side,signals)
+        if(site){
+          const {x,z,yaw}=site
+          site.y=floorAt(w,x,z).y
+          place('signal',x,z,yaw,1,site.y)
+          signals.push(site)
+        }
       }
       const at=(p,l)=>[p.x+cos(p.yaw)*l*side,p.z-sin(p.yaw)*l*side]
       for(let d=15;d<road.length-12;d+=style==='shop'?12:18){
@@ -287,9 +308,12 @@ export function streetLife(scene,w,sim){
         if(Math.hypot(x-w.spawn.x,z-w.spawn.z)<4||w.solid(x,z,1)||w.nearest(x,z).road!==road)continue
         const index=Math.round((d-15)/(style==='shop'?12:18))
         const angle=p.yaw-PI/2*side
-        if(road.rural&&w.nearest(x,z).dist>h+.4)place('marker',x,z,p.yaw)
+        if(road.rural&&w.clearOfRoads(x,z,.42))place('marker',x,z,p.yaw,1,floorAt(w,x,z).y)
         const kind=index%3===1?'lamp':style==='coast'||style==='shop'?'palm':style==='villa'?'cypress':'pine'
-        if(!road.rural&&(style!=='port'||kind==='lamp'))place(kind,x,z,kind==='lamp'?angle:rand()*tau,.83+rand()*.27,height(x,z)+.09)
+        if(!road.rural&&(style!=='port'||kind==='lamp')){
+          const rotation=kind==='lamp'?angle:rand()*tau,scale=.83+rand()*.27
+          if(w.clearOfRoads(x,z,.47)&&!w.obstacle(x,z,.56))place(kind,x,z,rotation,scale,height(x,z)+.09)
+        }
         if(index===1){
           let next=points.find(v=>v.d>p.d+3)
           // Keep the initial view of the car clear of the back of the sign.
@@ -299,14 +323,16 @@ export function streetLife(scene,w,sim){
           }
           if(next){
             const [u,v]=at(next,h+.55)
-            place('limit'+road.limit,u,v,next.yaw+(side===1?0:PI))
+            if(w.clearOfRoads(u,v,.31)&&!w.obstacle(u,v,.38))
+              place('limit'+road.limit,u,v,next.yaw+(side===1?0:PI),1,floorAt(w,u,v).y)
           }
         }
         if(!road.rural&&(index%3===2||style==='shop')){
           const q=points.find(v=>v.d>p.d+4)
           if(q){
             const [u,v]=at(q,h+.86)
-            place(style==='shop'&&rand()<.65?'pot':'bench',u,v,angle+PI)
+            const kind=style==='shop'&&rand()<.65?'pot':'bench'
+            if(w.clearOfRoads(u,v,.57)&&!w.obstacle(u,v,.68))place(kind,u,v,angle+PI)
           }
         }
       }
@@ -360,16 +386,40 @@ export function streetLife(scene,w,sim){
       else place(z< -800?'fir':z>120?'palm':rand()<.56?'cypress':'pine',x,z,rand()*tau,.67+rand()*.79)
     }
   }
+  const linen=random(81399)
   for(let x=-1100;x<338;x+=7+rand()*4){
     const z=beachLine(x)
     if(w.docks.some(d=>Math.abs(d.x-x)<6))continue
     const safe=(a,b)=>w.nearest(a,b).dist>13&&open(a,b,3)
     const offset=34+rand()*5
-    if(safe(x,z-offset)){
+    const apron=w.pavilions.some(k=>{
+      const dx=x-k.x,dz=z-offset-k.z
+      return Math.abs(dx*k.c-dz*k.s)<k.width/2+1.26 && dx*k.s+dz*k.c<10.3
+    })
+    if(!apron&&safe(x,z-offset)){
       place('palm',x,z-offset,rand()*tau,.89+rand()*.58)
       if(rand()<.4)place('bench',x+3,z-offset,Math.atan(beachLine(x-1)-z))
     }
-    if(sin(x*.051)>-.3&&safe(x,z-23))place(rand()<.5?'coral':'beach',x,z-23,rand()*.7-.35)
+    if(sin(x*.051)>-.3&&safe(x,z-23)){
+      const type=rand()<.5?'coral':'beach'
+      const yaw=Math.atan2(beachLine(x-1)-beachLine(x+1),2)+rand()*.49-.245
+      place(linen()<.135?'furled':type,x,z-24+linen()*4,yaw)
+      if(linen()<.73&&safe(x+2,z-15))
+        place(linen()<.18?'furled':type,x+2,z-15+linen()*1.9,yaw-.27+linen()*.64)
+    }
+  }
+  const coast=seafront(scene,w,place)
+  const plaza=w.places.find(a=>a.type==='market')
+  for(const s of [-1,1]){
+    const set=(kind,u,v,yaw=0)=>{
+      const x=plaza.x+u*plaza.c+v*plaza.s,z=plaza.z-u*plaza.s+v*plaza.c
+      if(!w.obstacle(x,z,.92))place(kind,x,z,plaza.yaw+yaw)
+    }
+    set('pot',s*11.42,8.89)
+    set('pot',s*5.52,8.91)
+    set('shade',s*8.85,12.11,s*.57)
+    set('bench',s*11.88,15.13,-s*PI/2)
+    set('pot',s*12.41,16.96)
   }
   for(const d of w.docks)place('pier',d.x,d.z-.5,0,1,0)
   for(const x of [460,503]){
@@ -405,6 +455,8 @@ export function streetLife(scene,w,sim){
       place(i===0?'scrub':'grass',u,v,cover()*tau,.46+cover()*.91,height(u,v)-.06)
     }
   }
+  w.benches=w.benches.filter(({approach:{x,z}})=>!w.obstacle(x,z,.33)&&
+    !w.blocked(x,z,.4)&&w.clearOfRoads(x,z,.51))
   const shadeMap=canvasMap(64,64,ctx=>{
     const g=ctx.createRadialGradient(32,32,0,32,32,32)
     g.addColorStop(0,'#0e1010be');g.addColorStop(.3,'#0f0d116a')
@@ -437,7 +489,7 @@ export function streetLife(scene,w,sim){
   grille.frustumCulled=false;grille.receiveShadow=true
   scene.add(grille)
   const contact={palm:[2,2],fir:[5.6,5.6],pine:[4.9,4.9],cypress:[2.8,2.8],vine:[5.6,2.4],pot:[1.56,1.56],
-    limestone:[7.5,6.9],lamp:[1,1],bench:[3.66,1.54],signal:[.93,.93],shade:[3.67,3],beach:[5,4],coral:[5,4],scrub:[2.34,2.34]}
+    limestone:[7.5,6.9],lamp:[1,1],bench:[3.66,1.54],signal:[.93,.93],shade:[3.67,3],beach:[5,4],coral:[5,4],furled:[5,4],scrub:[2.34,2.34]}
   const transform=new T.Object3D()
   function contactAt(obj,kind){
     const {x,z,m}=obj
@@ -474,7 +526,7 @@ export function streetLife(scene,w,sim){
     const plantKind=vegetation.has(kind),low=kind==='grass'||kind==='scrub'
     const make=far=>{
       const material=plantKind?plants.visible:kind.startsWith('limit')?speedSign(kind.slice(5)):mat
-      const mesh=new T.InstancedMesh(plantKind?plant(kind,far):model(kind),material,data.length)
+      const mesh=new T.InstancedMesh(plantKind?plant(kind,far):model(kind,far),material,data.length)
       mesh.castShadow=!far&&!low
       mesh.receiveShadow=true
       if(plantKind)mesh.customDepthMaterial=plants.depth
@@ -483,7 +535,7 @@ export function streetLife(scene,w,sim){
       scene.add(mesh)
       return mesh
     }
-    const near=make(false),distant=plantKind&&!low?make(true):null
+    const near=make(false),distant=plantKind&&!low||parasol(kind)?make(true):null
     const cells=new Map()
     for(const o of data){
       const x=128*Math.floor(o.x/128)+64,z=128*Math.floor(o.z/128)+64,key=x*10000+z
@@ -496,10 +548,12 @@ export function streetLife(scene,w,sim){
   const bulbs=new T.InstancedMesh(new T.CircleGeometry(.115,9),new T.MeshBasicMaterial(),signals.length)
   const glow=canvasMap(64,64,ctx=>{
     const g=ctx.createRadialGradient(32,32,0,32,32,32)
-    g.addColorStop(0,'#fffedf');g.addColorStop(.15,'#ffcd7688');g.addColorStop(1,'#ffbd5100')
+    g.addColorStop(0,'#fffce6');g.addColorStop(.048,'#fff2bcb3')
+    g.addColorStop(.12,'#ffdaa145');g.addColorStop(.27,'#ffca751b')
+    g.addColorStop(.55,'#ffbb6607');g.addColorStop(1,'#ffbd5100')
     ctx.fillStyle=g;ctx.fillRect(0,0,64,64)
   })
-  const lamps=new T.InstancedMesh(new T.PlaneGeometry(2.9,2.9),
+  const lamps=new T.InstancedMesh(new T.PlaneGeometry(3.1,3.1),
     new T.MeshBasicMaterial({map:glow,transparent:true,depthWrite:false,blending:T.AdditiveBlending}),items.lamp.length)
   lamps.frustumCulled=false;scene.add(lamps)
   bulbs.frustumCulled=false;scene.add(bulbs)
@@ -513,9 +567,10 @@ export function streetLife(scene,w,sim){
   const gulls=new T.InstancedMesh(wing,new T.MeshBasicMaterial({color:0xf5f2e9,side:T.DoubleSide}),60)
   gulls.frustumCulled=false
   scene.add(ships,gulls)
-  const green=new T.Color(0x23ff7c),red=new T.Color(0xff3012)
+  const green=new T.Color(0x23ff7c),red=new T.Color(0xff3012),yellow=new T.Color(0xffaf16)
   const frustum=new T.Frustum(),view=new T.Matrix4(),sphere=new T.Sphere()
   return (p,camera,range,daylight)=>{
+    coast(p,range,sim.time)
     frustum.setFromProjectionMatrix(view.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
     const t=sim.time
     let visible=0
@@ -603,10 +658,10 @@ export function streetLife(scene,w,sim){
     let n=0
     for(const a of signals){
       if((p.x-a.x)**2+(p.z-a.z)**2>160**2)continue
-      const go=sim.green(a.node,a.yaw)
-      dummy.position.set(a.x,height(a.x,a.z)+3.2+(go?-.35:.35),a.z)
+      const phase=sim.signalPhase(a.node,a.yaw),go=phase<8.15,amber=!go&&phase<9.5
+      dummy.position.set(a.x,a.y+3.2+(go?-.35:amber?0:.35),a.z)
       dummy.rotation.y=a.yaw;dummy.translateZ(.324);dummy.updateMatrix()
-      bulbs.setMatrixAt(n,dummy.matrix);bulbs.setColorAt(n++,go?green:red)
+      bulbs.setMatrixAt(n,dummy.matrix);bulbs.setColorAt(n++,go?green:amber?yellow:red)
     }
     bulbs.count=n;bulbs.instanceMatrix.needsUpdate=true
     if(n)bulbs.instanceColor.needsUpdate=true

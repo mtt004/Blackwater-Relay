@@ -1,10 +1,11 @@
 import {district,shore,bounds,height,clamp} from './world.js'
 import {dist} from './play.js'
+import {images} from './assets.js'
 const tau=2*Math.PI
 const {left,right,top,bottom}=bounds
 // Paint the relief in a single bitmap. A four-metre sample matches the
 // terrain mesh. Previous north and west samples give an oblique hillshade.
-function relief(width,heightPx){
+export function relief(width,heightPx){
   const tile=document.createElement('canvas')
   tile.width=width/4;tile.height=heightPx/4
   const ctx=tile.getContext('2d'),pixels=ctx.createImageData(tile.width,tile.height)
@@ -33,9 +34,9 @@ export function cartography(game,mini,atlas){
   atlas.width=chart.width/2;atlas.height=chart.height/2
   const ctx=chart.getContext('2d')
   ctx.translate(-left,-top)
-  ctx.drawImage(relief(chart.width,chart.height),left,top,chart.width,chart.height)
+  ctx.drawImage(images.relief||relief(chart.width,chart.height),left,top,chart.width,chart.height)
   ctx.fillStyle='#b8ae99'
-  for(const b of w.lots){
+  for(const b of [...w.lots,...w.pavilions]){
     ctx.save();ctx.translate(b.x,b.z);ctx.rotate(-b.yaw)
     ctx.fillRect(-b.width/2,-b.depth/2,b.width,b.depth);ctx.restore()
   }

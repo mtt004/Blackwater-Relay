@@ -1,7 +1,8 @@
 import * as T from 'three'
 import {height,shore,clamp,bounds} from './world.js'
 
-const tileSize=144,step=4,n=tileSize/step
+export const terrainStep=4
+const tileSize=144,step=terrainStep,n=tileSize/step
 const edge=n+1,count=edge*edge
 // Interpolate on the exact same two triangles as the visible ground.
 export function terrainHeight(x,z){

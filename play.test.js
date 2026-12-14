@@ -96,8 +96,10 @@ test('Running a red light earns a warning unless a nearby patrol sees it',()=>{
   g.use()
   const road=world.roads.find(r=>r.a===11&&r.b===12)
   const at=road.points.at(-1)
-  const x=at.x-Math.sin(at.yaw)*10-Math.cos(at.yaw)*2
-  const z=at.z-Math.cos(at.yaw)*10+Math.sin(at.yaw)*2
+  // Set up 70 cm before this approach's line on the uphill side of the zebra.
+  const approach=road.crossings[1]+2.06+.7
+  const x=at.x-Math.sin(at.yaw)*approach-Math.cos(at.yaw)*2
+  const z=at.z-Math.cos(at.yaw)*approach+Math.sin(at.yaw)*2
   const patrol=g.sim.cars.find(c=>c.kind==='police')
   Object.assign(patrol,{x:x-12*Math.sin(at.yaw),z:z-12*Math.cos(at.yaw),yaw:at.yaw})
   for(const witnessed of [false,true])for(const green of [false,true]){
@@ -105,7 +107,9 @@ test('Running a red light earns a warning unless a nearby patrol sees it',()=>{
     g.sim.resetPolice()
     while(g.sim.green(road.b,at.yaw)!==green)g.sim.time++
     Object.assign(g.p,{x,z,yaw:at.yaw,speed:6})
-    for(let i=0;i<15;i++)g.drive(1/60,0,0)
+    for(let i=0;i<4;i++)g.drive(1/60,0,0)
+    assert.equal(g.sim.stars,0)
+    for(let i=0;i<11;i++)g.drive(1/60,0,0)
     assert.equal(g.sim.reason,green||!witnessed?'':'Red light')
     assert.equal(g.sim.stars,!green&&witnessed?1:0)
     if(!green&&!witnessed)assert.match(g.sim.warning,/Red light/)

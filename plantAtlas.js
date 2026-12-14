@@ -29,18 +29,40 @@ export function plantAtlas(){
   function bark(palm){
     c.fillStyle=palm?'#dbc2a4':'#ddc7af';c.fillRect(0,0,256,512)
     if(palm){
-      for(let j=-1;j<16;j++){
-        const y=j*34+3*sin(j*2)
-        curve(0,y,132,y+3,256,y,6,'#48312791')
-        for(let i=-1;i<=10;i++){
-          const x=i*28+(j%2)*14,y0=y+3*r(),len=12+18*r()
-          c.fillStyle=grey(132,241)
-          c.beginPath();c.moveTo(x-16,y0);c.lineTo(x+15,y0-2)
-          c.lineTo(x+11,y0+len*.55);c.lineTo(x,y0+len);c.lineTo(x-10,y0+len*.48);c.fill()
-          curve(x-14,y0,x-7,y0+len,x+9,y0+len*.72,3,'#48322b8e')
-          curve(x-12,y0,x-3,y0+7,x+12,y0-1,2,'#fffae9a5')
+      // Weathered trunk below the crown. The old frond bases leave shallow,
+      // broken ring scars, split lengthwise by fibres as they dry.
+      const seed=random(51312)
+      const data=c.createImageData(256,512)
+      const fib=Float32Array.from({length:256},()=>seed()-.5)
+      const strata=Float32Array.from({length:560},()=>seed()-.5)
+      const offsets=Float32Array.from({length:26},()=>seed()*16)
+      const bands=Float32Array.from({length:26},()=>seed()*23)
+      const channels=data.data
+      for(let x=0;x<256;x++){
+        const u=x/256,undulate=5*sin(5*u)+2.1*cos(26*u)+1.4*cos(87*u)
+        const rough=.63+.23*sin(u*33)+.12*cos(u*11)
+        const fissure=.5+.5*sin(u*107+.8*cos(u*64))
+        for(let y=0;y<512;y++){
+          const v=y+undulate+4*sin(y*.036+u*13)+1.7*cos(y*.076+u*23)+(seed()-.5)*3
+          const j=Math.floor((v+42)/26)
+          const t=v+42-j*26-.45*offsets[j]
+          const ring=-68*Math.exp(-t*t*.097)+39*Math.exp(-((t-4)**2)*.17)
+          const lift=13*cos(t*.148+u*8)+9*sin(2.51*t+u*20)
+          const crack=fissure>.945?22+24*seed():0
+          const patina=10*sin(26*u+y*.019)+10*sin(54*u+y*.12)
+          const i=(y*256+x)*4
+          const grey=174+bands[j]+(ring+lift)*rough+patina+strata[Math.floor(v+21)]*26
+            +19*fib[(x+Math.floor(3*sin(y*.055))+256)%256]+(seed()-.5)*63-crack
+          channels[i]=grey+12
+          channels[i+1]=grey+3
+          channels[i+2]=grey-9
+          channels[i+3]=255
         }
       }
+      const bark=document.createElement('canvas')
+      bark.width=256;bark.height=512
+      bark.getContext('2d').putImageData(data,0,0)
+      c.drawImage(bark,0,0)
     }else{
       for(let i=0;i<560;i++){
         const x=r()*256,y=r()*550-39,d=12+r()*83,w=4+r()*21
@@ -56,17 +78,17 @@ export function plantAtlas(){
   }
   function palmLeaf(){
     const mid=y=>128+5*sin(y*.009)
-    for(const sign of [-1,1])for(let i=0;i<72;i++){
-      const t=(i+r()*.77)/73,y=484-446*t
-      const spread=(.7+.29*r())*(19+96*sin(PI*(.1+.87*t))**.7)
+    for(const sign of [-1,1])for(let i=0;i<62;i++){
+      const t=(i+r()*.77)/63,y=484-446*t
+      const spread=(.55+.46*r())*(19+96*sin(PI*(.1+.87*t))**.7)
       const x=mid(y),u=x+sign*spread,v=y-15-(.33+.29*r())*spread
       // Split ends and rippled leaflets, each with a contrasting midrib.
-      if(r()<.05)continue
-      const color=grey(135+32*t,218+36*t)
-      c.fillStyle=color;c.beginPath();c.moveTo(x,y-6)
+      if(r()<.11)continue
+      const color=grey(125+36*t,232+23*t)
+      c.fillStyle=color;c.beginPath();c.moveTo(x,y-4)
       c.quadraticCurveTo(x+(u-x)*.26,v+2,u,v+sin(i)*7)
-      c.quadraticCurveTo(x+(u-x)*.26,v+16,x,y+6);c.fill()
-      curve(x,y,x+(u-x)*.3,v+10,u,v+sin(i)*7,1.6,'#f5ffd872')
+      c.quadraticCurveTo(x+(u-x)*.26,v+10,x,y+4);c.fill()
+      curve(x,y,x+(u-x)*.3,v+6,u,v+sin(i)*7,1.1,'#f5ffd878')
     }
     curve(128,510,143,269,126,14,7,'#aeb465')
     curve(128,510,142,269,126,14,2,'#fff2b8')

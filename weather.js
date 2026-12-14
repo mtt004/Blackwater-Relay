@@ -21,7 +21,7 @@ function clouds(){
   const pixels=new Uint8Array(n*n*2)
   for(let i=0;i<n*n;i++){
     pixels[i*2]=Math.min(255,field[i]*255)
-    pixels[i*2+1]=rand()>.996?rand()*255:0
+    pixels[i*2+1]=rand()>.9982?36+rand()**2*219:0
   }
   const map=new T.DataTexture(pixels,n,n,T.RGFormat)
   map.wrapS=map.wrapT=T.RepeatWrapping
@@ -41,9 +41,13 @@ export const skyLight=`
     float u=atan(ray.x*a.y-ray.z*a.x,dot(ray.xz,a))*.159155;
     float high=.838-v*3.14159;
     float low=.108-v*3.14159;
-    vec3 blue=texture2D(skyMap,vec2(.59473+u,.5+v)).rgb;
-    vec3 orange=texture2D(goldMap,vec2(.59961+u,.5+v)).rgb;
-    vec3 cloud=texture2D(stormMap,vec2(.582+u,.5+v)).rgb;
+    // atan jumps by one full revolution opposite the sun. Use the short
+    // angular derivative so the GPU won't select a grey one-pixel mip there.
+    vec2 dx=dFdx(vec2(u,v)),dy=dFdy(vec2(u,v));
+    dx.x-=round(dx.x);dy.x-=round(dy.x);
+    vec3 blue=textureGrad(skyMap,vec2(.59473+u,.5+v),dx,dy).rgb;
+    vec3 orange=textureGrad(goldMap,vec2(.59961+u,.5+v),dx,dy).rgb;
+    vec3 cloud=textureGrad(stormMap,vec2(.582+u,.5+v),dx,dy).rgb;
     // Expand the compressed radiance and suppress a second sun during blends.
     blue=blue/max(vec3(.18),1.-blue)*vec3(1.05,1.42,1.27);
     orange=orange/max(vec3(.15),1.-orange)*vec3(1.75,1.04,.74);
@@ -84,8 +88,10 @@ function sky(uniforms){
         vec3 sky=skyLight(drift,smoothstep(.45,1.,day),rain,day,sun);
         sky=mix(horizon,sky,1.-exp(-up*16.));
         sky+=vec3(.77,.19,.035)*(1.-rain)*sunset*exp(-abs(up-.09)*8.)*(.09+facing);
-        float stars=texture2D(clouds,n.xz/(1.+up)*.87).g;
-        sky+=vec3(.94,.95,1.)*stars*(1.-smoothstep(.04,.42,day))*smoothstep(.1,.5,up)*(1.-rain);
+        vec2 starUv=n.xz/(1.+up);
+        float stars=texture2D(clouds,starUv*1.82).g;
+        float clear=1.-smoothstep(.11,.46,sky.r*1.76+sky.b*.51);
+        sky+=vec3(.84,.9,1.)*stars*stars*clear*(1.-smoothstep(.04,.27,day))*smoothstep(.17,.68,up)*(1.-rain);
         float glare=.09*flare+pow(forwardSun,135.)*.31+pow(forwardSun,1100.)*.95;
         float disc=smoothstep(.99991,.99997,forwardSun);
         sky+=tint*(glare+disc*16.)*(1.-rain);

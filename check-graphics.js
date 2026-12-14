@@ -62,16 +62,73 @@ try{
         case 'intro':break
         case 'street':break
         case 'portrait':g.camYaw+=2.79;g.pitch=.035;view.zoom=.66;break
+        case 'profile':g.camYaw+=2.55;g.pitch=.287;view.zoom=.218;break
+        case 'head':g.camYaw+=Math.PI;g.pitch=.305;view.zoom=.226;break
+        case 'jacket':g.camYaw+=.64;g.pitch=.08;view.zoom=.348;break
+        case 'bench':case 'seated':break
+        case 'crowd':g.camYaw=1.48;g.pitch=.03;view.zoom=.59;break
         case 'car':enter();break
+        case 'skid':case 'spray':case 'dust':case 'mist':
+          enter();g.wetness=shot==='spray'||shot==='mist'?1:0
+          g.daylight=shot==='mist'?.095:.89
+          break
         case 'threequarter':enter();g.camYaw+=2.38;view.zoom=.8;g.pitch=.11;break
         case 'wet':enter();g.daylight=.62;g.wetness=.83;break
         case 'night':enter();g.daylight=.04;g.wetness=1;break
+        case 'signals':case 'strobe':case 'brake':case 'beams':
+          enter();g.daylight=.04;g.wetness=shot==='beams'?0:.91
+          if(shot==='beams'){g.camYaw+=2.4;g.pitch=.14;view.zoom=1.09}
+          if(shot==='brake'){view.zoom=.87;g.camYaw-=.48;g.pitch=.145}
+          break
         case 'dusk':enter();g.daylight=.08;break
         case 'sunset':enter();g.daylight=.45;break
         case 'shop':stand(8,148,2.73,.065);break
+        case 'glass':case 'glassNight':{
+          const b=w.lots.filter(a=>a.style==='shop').sort((a,b)=>Math.hypot(a.x+11,a.z-140)-Math.hypot(b.x+11,b.z-140))[0]
+          const d=b.depth*.5+2.58
+          stand(b.x+b.s*d,b.z+b.c*d,b.yaw+Math.PI-.41,.061)
+          if(shot==='glassNight')g.daylight=.053
+          break
+        }
         case 'junction':stand(-42,136,1.38,.24);break
+        case 'node27':case 'node30':case 'node37':case 'node53':{
+          const node=w.nodes[Number(shot.slice(4))]
+          stand(node.x,node.z,0,1.13);view.zoom=5;break
+        }
+        case 'tail':enter();view.zoom=.67;g.camYaw-=.64;g.pitch=.075;break
+        case 'front':enter();view.zoom=.66;g.camYaw+=2.81;g.pitch=.051;break
+        case 'side':enter();view.zoom=.78;g.camYaw+=1.42;g.pitch=.032;break
+        case 'moored':{
+          const d=w.docks[1]
+          stand(d.x+2,d.z+19,0);enter();g.camYaw-=.6;view.zoom=.74;break
+        }
         case 'marina':stand(35,320,Math.PI,.12);break
         case 'beach':stand(66,269,-1.38,.17);break
+        case 'sand':stand(48,287,-1.33,.115);break
+        case 'linen':stand(49,287,2.95,.26);break
+        case 'landing':stand(35,269,.17,.18);break
+        case 'lido':stand(70,287,1.98,.24);break
+        case 'strand':stand(15,282,1.62,.163);break
+        case 'surf':stand(16,288,.59,.34);break
+        case 'prints':stand(5,277,1.12,.43);break
+        case 'breaker':stand(55,303,-1.31,.24);break
+        case 'shore':stand(21,268,2.52,.11);break
+        case 'copper':stand(11,239,Math.PI,-.42);break
+        case 'cornice':stand(-36,232,-2.22,-.27);break
+        case 'lobby':stand(11,217,-2.66,-.055);break
+        case 'boulevard':stand(63,221,-1.886,-.16);break
+        case 'liner':stand(-62,238,-2.85,-.45);break
+        case 'twilight':stand(35,320,Math.PI,.01);g.daylight=.089;break
+        case 'counter':stand(861,-536,-1.81,.052);break
+        case 'fruit':stand(862,-547,-1.42,.082);break
+        case 'evening':stand(862,-547,-1.42,.082);g.daylight=.19;break
+        case 'kiosk':case 'club':case 'cabins':case 'lidoNight':{
+          const k=w.pavilions[shot==='club'?6:shot==='cabins'?7:5]
+          stand(k.x+k.s*8.94+k.c*3.85,k.z+k.c*8.94-k.s*3.85,k.yaw+Math.PI+.376,.071)
+          if(shot==='lidoNight')g.daylight=.09
+          break
+        }
+        case 'jetty':stand(34.9,315.2,0,.18);break
         case 'pass':tour.start(tour.routes[1]);break
         case 'vines':tour.start(tour.routes[2]);break
         case 'resort':tour.start(tour.routes[3]);break
@@ -87,8 +144,51 @@ try{
         default:throw Error('Unknown view '+shot)
       }
       for(let i=0;i<90;i++)sim.step(1/60,p,g.density)
+      if(shot==='bench'||shot==='seated'){
+        for(let i=0;i<280;i++)sim.step(1/60,p,g.density)
+        const occupied=sim.people.filter(a=>a.bench&&a.sit>.96)
+          .sort((a,b)=>Math.hypot(a.x-p.x,a.z-p.z)-Math.hypot(b.x-p.x,b.z-p.z))
+        if(!occupied.length)throw Error('No pedestrians seated')
+        const a=occupied[0],yaw=a.bench.yaw+(shot==='seated'?.86:.19)
+        stand(a.x+Math.sin(yaw)*1.74+1.71*Math.cos(yaw),
+          a.z+Math.cos(yaw)*1.74-1.71*Math.sin(yaw),yaw+Math.PI+.21,.17)
+        view.zoom=.774
+      }
+      if(shot==='brake')p.vehicle.braking=true
+      // A repeatable look at the two halves of a light bar cycle.
+      if(shot==='signals'||shot==='strobe'){
+        const unit=sim.cars.find(c=>c.kind==='police')
+        const s=Math.sin(p.yaw),c=Math.cos(p.yaw)
+        Object.assign(unit,{occupied:true,siren:true,x:p.x+10*s+4.96*c,z:p.z+10*c-4.96*s,yaw:p.yaw+Math.PI})
+        sim.time=(shot==='strobe'?9.5:8.5)*Math.PI/19
+      }
       const intro=shot==='intro'
       view.frame=0
+      if(shot==='prints'){
+        g.keys.add('KeyW')
+        for(let i=0;i<168;i++){
+          g.step(1/60)
+          if(i%3===2)view.draw(1/20)
+        }
+        g.keys.clear()
+        const marks=view.scene.getObjectByName('Footprints in sand')
+        if(!marks||marks.count<6)throw Error('Shoe contact failed '+marks?.count+' stamps')
+        g.pitch=.73;g.camYaw+=.34;view.zoom=1.21
+      }
+      if(['skid','spray','mist','dust'].includes(shot)){
+        const s=Math.sin(p.yaw),c=Math.cos(p.yaw),start={x:p.x,z:p.z}
+        const offroad=shot==='dust',skid=shot==='skid'?1:0
+        g.pitch=.14;g.camYaw-=.52
+        for(let i=0;i<=28;i++){
+          const dx=offroad?-12:3.5
+          const pose={x:start.x+s*i*.63+c*dx,z:start.z+c*i*.63-s*dx,speed:19,skid,offroad}
+          Object.assign(p,pose)
+          Object.assign(p.vehicle,pose)
+          p.y=g.ground(p)
+          sim.time+=1/30
+          view.draw(1/30)
+        }
+      }
       if(shot==='wake'){
         g.keys.add('KeyW')
         for(let i=0;i<192;i++){

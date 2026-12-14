@@ -347,9 +347,10 @@ function cabin(m,type,sport,police,driver,shape){
   // Column, rim and hub touch the driver's hands.
   const mid=[.385,belt+.018,.444]
   m.bar(black,[.385,belt-.085,.748],mid,.046,7)
+  m.joint('steering',...mid)
   m.bar(black,mid,[.385,belt+.021,.422],.055,10)
-  const rim=a=>[mid[0]+.153*cos(a),mid[1]+.144*sin(a),mid[2]+.045*sin(a)]
-  for(let i=0;i<12;i++)m.bar(black,rim(i*TAU/12),rim((i+1)*TAU/12),.015,5)
+  const rim=a=>[mid[0]+.153*cos(a),mid[1]+.146*sin(a),mid[2]+.046*sin(a)]
+  for(let i=0;i<16;i++)m.bar(black,rim(i*TAU/16),rim((i+1)*TAU/16),.015,5)
   for(const a of [0,PI,-PI/2])m.bar(black,mid,rim(a),.023,5)
   driver(m,.385,belt+.235,.012,police,type)
   m.joint('base')
@@ -433,23 +434,26 @@ function fittings(m,type,sport,police,shape){
     m.patch(mat,across.map(u=>[point(end,u*w0,y0+camber*u*u,depth),point(end,u*w1,y1+camber*u*u,depth)]),end<0)
   }
   strip(1,gloss,front-.092,front+.077,.272,.368,.011,.012)
-  strip(1,black,.241,.462,.488,.417,.011,.009)
-  strip(-1,diffuser,.265,.409,.736,.628,.012,.033)
+  strip(1,black,.241,.313,.488,.465,.022,.009)
+  strip(1,black,.313,.462,.465,.417,.022,.009)
+  strip(-1,diffuser,.232,.31,.74,.706,.025,.033)
+  strip(-1,diffuser,.31,.411,.706,.628,.025,.033)
   if(m.far)return
   for(let i=-2;i<=2;i++){
     const y=front-.016+i*.031,w=.308+i*.014
     strip(1,i===2?chrome:diffuser,y,y+.009,w,w+.004,.022,.011)
   }
-  for(let i=0;i<4;i++)strip(1,diffuser,.283+.044*i,.295+.044*i,.446-i*.011,.444-i*.011,.021,.008)
+  for(let i=0;i<4;i++)strip(1,diffuser,.283+.044*i,.295+.044*i,.446-i*.011,.444-i*.011,.032,.008)
   strip(1,diffuser,.19,.234,.677,.735,.008,.049)
   strip(-1,gloss,rear-.076,rear+.027,.241,.292,.008)
   strip(-1,black,.406,.417,.529,.537,.013,.022)
   strip(-1,diffuser,.626,.635,.264,.323,.014,.009)
-  for(let i=-3;i<=3;i++)m.box(black,i*.13,.308,-z-.026,.015,.114,.087)
+  m.box(diffuser,0,.263,-z+.071,1.265,.083,.193)
+  for(let i=-3;i<=3;i++)m.box(black,i*.128,.24,-z+.041,.022,.083,.14)
   for(const s of sides){
     const y=s>0?.36:type===3?.479:.509
-    m.box(gloss,0,y,s*(z+.035),.563,.143,.032)
-    const pt=(x,h)=>[x*s,y+h,s*(z+.053)]
+    m.box(gloss,0,y,s*(z+.048),.563,.143,.065)
+    const pt=(x,h)=>[x*s,y+h,s*(z+.083)]
     m.decal(plate,[pt(-.259,.056),pt(.259,.056),pt(.259,-.056),pt(-.259,-.056)],515,17,242,53)
   }
   // A chrome ring, embossed chevron and restrained tailgate badging.

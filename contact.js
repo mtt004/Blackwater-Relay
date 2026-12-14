@@ -1,24 +1,27 @@
-import {beachLine,height,clamp} from './world.js'
+import {beachLine,height,clamp,pierDeck,pierApproach} from './world.js'
 import {terrainHeight} from './terrain.js'
+import {kerbDrop} from './junctions.js'
 
 const {sin,cos,atan,abs,max}=Math
 // Visual surface elevations. The driving solver keeps its continuous height
 // field, while shoes, tyres and their shadows can follow individual kerbs.
 export function floorAt(w,x,z){
-  const {road,dist}=w.nearest(x,z),edge=dist-(road?.width||0)/2
+  const {road,dist,point}=w.nearest(x,z),edge=dist-(road?.width||0)/2
   const sidewalk=road&&!road.rural&&edge>0&&edge<5.5
   let y
   if(edge<=0)y=height(x,z)+.004
-  else if(sidewalk)y=height(x,z)+.14-max(0,edge-3.5)*.05
+  else if(sidewalk)y=height(x,z)+.14-max(0,edge-3.5)*.05-kerbDrop(road,point.d,edge)
   else if(road?.rural&&edge<3.2)
     y=height(x,z)+.004-.014*clamp(edge/.48,0,1)-.08*clamp((edge-.48)/2.72,0,1)
   else {
-    y=terrainHeight(x,z)
+    y=w.pavedHeight(x,z)??terrainHeight(x,z)
     const coast=beachLine(x)-z
-    if(x>=-476&&x<=337&&coast>=27.25&&coast<=33.25||
-      z>175&&w.docks.some(d=>z<=d.z-28&&abs(x-d.x)<2.9))y=height(x,z)+.014
+    const approach=z>175&&w.docks.find(d=>z<=d.z-28&&abs(x-d.x)<2.9)
+    if(approach)y=pierApproach(x,z,approach)
+    else if(x>=-476&&x<=337&&coast>=27.25&&coast<=33.25)y=height(x,z)+.014
   }
-  if(w.pier(x,z))y=max(1.457,y)
+  const dock=w.pier(x,z)
+  if(dock)y=pierDeck(z-dock.z)
   return {y,edge,sidewalk}
 }
 

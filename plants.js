@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {baked} from './assets.js'
 import {random} from './world.js'
 import {tile,plantAtlas} from './plantAtlas.js'
 
@@ -11,7 +12,7 @@ export const vegetation=new Set(['palm','pine','fir','cypress','vine','pot','lim
 // Per-vertex bending moves leaves in the same wind field in both passes.
 // Bark, timber and stone have zero bend. Instance colours are baked once.
 export function plantMaterials(){
-  const map=plantAtlas(),clock={value:0}
+  const map=baked('foliage',true,2)||plantAtlas(),clock={value:0}
   const visible=new T.MeshLambertMaterial({map,vertexColors:true,side:T.DoubleSide,alphaTest:.32})
   const depth=new T.MeshDepthMaterial({map,depthPacking:T.RGBADepthPacking,side:T.DoubleSide,alphaTest:.32})
   for(const mat of [visible,depth])mat.onBeforeCompile=s=>{
@@ -94,12 +95,14 @@ export function plant(type,far=false){
     }
   }
   if(type==='palm'){
-    const n=far?3:7
+    const n=far?3:6
+    const trunk=t=>V(.57*t*t,7.54*t-.16,.13*sin(PI*t))
+    const radius=t=>.216-.065*t+.066*Math.exp(-16*t)+.014*sin(t*15)
     for(let j=0;j<n;j++){
-      const trunk=t=>V(.57*t*t,7.54*t-.16,.13*sin(PI*t))
       const a=j/n,b=(j+1)/n
-      branch(trunk(a),trunk(b),.249-.083*a,.249-.083*b,0xb3916e,tile.palm,far?6:11)
+      branch(trunk(a),trunk(b),radius(a),radius(b),0xb9a087,tile.palm,far?6:12,.87+.13*b)
     }
+    if(!far)branch(V(0,-.14,0),trunk(.09),.341,.203,0x91755b,tile.bark,12)
     const hub=V(.57,7.45,0)
     branch(V(.55,6.89,0),hub,.20,.37,0x9e7833,tile.palm,8)
     if(!far)for(let i=0;i<23;i++){
@@ -108,24 +111,26 @@ export function plant(type,far=false){
     }
     // Date palm. Split, arched fronds fan into upright spears at the top,
     // with short ochre leaf skirts hanging under the living crown.
-    const fronds=far?19:29
+    const fronds=far?21:33
     for(let i=0;i<fronds;i++){
-      const a=i*2.39996,t=i/fronds,skirt=t<.13
-      const reach=skirt?.81+rng()*.57:(2.8+rng()*.94)*(1-.68*t**4)
-      const rise=skirt?-.37:1.04+3.08*t
-      const drop=skirt?1.12+rng()*.75:3.54-2.01*t+rng()*.35
-      const width=skirt?.26:.41+rng()*.15
-      const tint=skirt?0xb2874b:[0x8eab48,0x5f9141,0x88af47,0x69983c,0x97b951][i%5]
+      const a=i*2.39996+.32*rng(),t=i/fronds,skirt=t<.146
+      const reach=skirt?.69+rng()*.71:(2.34+rng()*1.68)*(1-.68*t**4)
+      const rise=skirt?-.35:.81+3*t+.41*rng()
+      const drop=skirt?1.38+rng()*.92:3.43-2.09*t+rng()*.84
+      const width=skirt?.27:.395+rng()*.177
+      const tint=skirt?0xa37e46:[0x99a544,0x627e46,0x839343,0x50793d,0x9ca957][i%5]
+      const curl=.45*(rng()-.5)
       const rows=far?4:7,cols=far?2:3
       for(let j=0;j<=rows;j++){
         const u=j/rows
-        const dir=a+.22*sin(i)*u
+        const dir=a+.24*sin(i)*u+curl*u*u
         const c=hub.clone().add(radial(dir,reach*u,u*rise-u*u*drop+t*.21))
         for(let k=0;k<cols;k++){
           const side=k*2/(cols-1)-1
-          const p=c.clone().add(radial(dir+PI/2,side*width,-Math.abs(side)*(.11+.13*sin(PI*u))))
+          const fold=-Math.abs(side)*(.115+.21*sin(PI*u))+side*(curl+u*.12*cos(i+.83*u))
+          const p=c.clone().add(radial(dir+PI/2,side*width,fold))
           const norm=radial(dir,u*2*drop-rise,reach).add(radial(dir+PI/2,side*1.36)).normalize()
-          add(p,norm,tile.frond,(side+1)/2,u,tint,.42+u*.57+t*.28,u*u*.15,1)
+          add(p,norm,tile.frond,(side+1)/2,u,tint,.37+u*.76+t*.32,u*u*.19,1)
           const l=pos.length/3-1
           if(j>0&&k>0)quad(l-cols-1,l-cols,l-1,l)
         }

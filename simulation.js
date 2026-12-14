@@ -1,4 +1,5 @@
 import {beachLine} from './world.js'
+import {stopLine} from './junctions.js'
 import {recoverCar, recoverPerson, resolveContacts} from './impacts.js'
 
 // Distances are in metres, yaw 0 looks along +Z. Both directions share a
@@ -40,10 +41,11 @@ function sample(track, s) {
   }
 }
 
-function lanePath(axis, right, trim) {
+function lanePath(axis, right, trim, end = trim) {
   trim = min(trim, axis.length * 0.3)
-  const middle = axis.points.filter(p => p.s > trim + 0.3 && p.s < axis.length - trim - 0.3)
-  return path([sample(axis, trim), ...middle, sample(axis, axis.length - trim)].map(p => offset(p, right)))
+  end = min(end, axis.length * 0.3)
+  const middle = axis.points.filter(p => p.s > trim + 0.3 && p.s < axis.length - end - 0.3)
+  return path([sample(axis, trim), ...middle, sample(axis, axis.length - end)].map(p => offset(p, right)))
 }
 
 // Cubic tangents preserve both lane headings through a junction.
@@ -70,8 +72,9 @@ function buildLanes(world) {
       const axis = path(points)
       const from = reverse ? road.b : road.a, to = reverse ? road.a : road.b
       const right = min(2.25, road.width * 0.177)
-      const lane = {road, from, to, axis, right,
-        track: lanePath(axis, right, 7.6), walk: lanePath(axis, road.width / 2 + 2.12, 7)}
+      const startCross=road.crossings[reverse?1:0],endCross=road.crossings[reverse?0:1]
+      const lane = {road, from, to, axis, right, startCross, endCross,
+        track: lanePath(axis, right, 7.6), walk: lanePath(axis, road.width / 2 + 2.12, startCross, endCross)}
       outgoing[from].push(lane)
       lanes.push(lane)
       return lane
@@ -85,7 +88,8 @@ function buildLanes(world) {
     if (!lane.next.length) lane.next.push(lane.reverse)
     // At a narrow fork leave the diverging carriageway free for turning cars.
     const opening = min(...lane.next.map(l => abs(angle(lane.reverse.axis.start.yaw, l.axis.start.yaw))))
-    lane.stop = clamp(6.5 / max(0.3, sin(opening / 2) * 2) - 7.6, 3.3, lane.track.length * 0.34)
+    const buffer=lane.road.rural?3.3:stopLine(lane.road,lane.to===lane.road.a?1:-1)+2.66-7.6
+    lane.stop = clamp(6.5 / max(0.3, sin(opening / 2) * 2) - 7.6, buffer, lane.track.length * 0.34)
     const heading = l => (l.axis.start.yaw - lane.reverse.axis.start.yaw + 2 * PI) % (2 * PI)
     lane.corner = lane.next.reduce((a, b) => heading(a) < heading(b) ? a : b)
   }
@@ -166,8 +170,9 @@ export class Simulation {
       const axis = sample(lane.axis, s)
       if (first && (p.z - axis.z) * sin(axis.yaw) - (p.x - axis.x) * cos(axis.yaw) < 0) continue
       const along = first ? (p.x - axis.x) * sin(axis.yaw) + (p.z - axis.z) * cos(axis.yaw) : 3 * this.rand() - 1.5
-      const pos = clamp((s + along - 7.5) * track.length / (lane.axis.length - 15), 2,
-        track.length - (parked || foot ? 2 : lane.stop))
+      const start = foot ? lane.startCross : 7.5, end = foot ? lane.endCross : 7.5
+      const pos = clamp((s + along - start) * track.length / (lane.axis.length - start - end),
+        parked ? Math.max(2,lane.startCross-3) : 2, track.length - (foot ? 2 : lane.stop))
       const side = parked ? lane.road.width / 2 - 1.18 - lane.right : foot ? this.rand() * 1.12 - 0.34 : 0
       const pt = offset(sample(track, pos), side)
       if (d2(pt, p) < (initial ? (parked ? 1.75 : foot ? 3 : 16) : 92) ** 2 ||
@@ -731,8 +736,47 @@ export class Simulation {
     if (a.cross || a.displaced) this.cars.some(c => !c.taken && threat(c))
   }
 
+  // Reserve a bench only from the front. Avoid crossing a carriageway or
+  // walking through a seat to reach it. Release the seat on departure.
+  tryBench(a) {
+    if(!this.world.benches||a.joining||a.cross||a.pace>2||a.seatCooldown>this.time)return
+    const bench=this.world.benches.find(b=>d2(b.approach,a)<1.16 &&
+      (a.x-b.x)*sin(b.yaw)+(a.z-b.z)*cos(b.yaw)>.79&&
+      !this.people.some(p=>p!==a&&(p.bench===b||d2(p,b.approach)<.81))&&
+      !this.cars.some(c=>d2(c,b.approach)<4.6))
+    if(!bench)return
+    a.bench=bench
+    a.sit=0
+    a.seatedTime=0
+    a.seatedFor=7+(a.seed*37%13)
+    a.seatFrom={x:a.x,z:a.z,yaw:a.yaw}
+    a.rest=0
+  }
+
+  benchRest(a,dt){
+    const b=a.bench,f=a.seatFrom
+    a.seatedTime+=dt
+    const t=a.seatedTime
+    if(a.panic>0||a.hit>0)a.seatedFor=Math.min(t,a.seatedFor)
+    const smooth=x=>{x=clamp(x,0,1);return x*x*(3-2*x)}
+    const approach=smooth(t/.85),sit=smooth((t-.8)/.88)
+    const exit=smooth((t-a.seatedFor)/(a.panic>0?.22:.89))
+    a.sit=sit*(1-exit)
+    a.speed=0
+    a.yaw=f.yaw+angle(b.yaw,f.yaw)*smooth(t/.99)
+    const u=1-(1-approach)*(1-exit)
+    a.x=f.x+(b.approach.x-f.x)*u-sin(b.yaw)*.968*a.sit
+    a.z=f.z+(b.approach.z-f.z)*u-cos(b.yaw)*.968*a.sit
+    if(exit>=1){
+      a.bench=null
+      a.displaced=true
+      a.seatCooldown=this.time+23
+    }
+  }
+
   walk(a, p, dt) {
     if (a.panic <= 0 && (a.seed + this.tick) % 12 === 0) this.lookAhead(a, p)
+    if(a.bench){this.benchRest(a,dt);return}
     if (a.panic > 0) {
       a.panic -= dt
       const threat = a.threat || p
@@ -748,6 +792,10 @@ export class Simulation {
         return
       }
       a.displaced = false
+    }
+    if((a.seed+this.tick)%30===0&&(a.seed*13+Math.floor(this.time/8))%5<2){
+      this.tryBench(a)
+      if(a.bench)return
     }
     if (a.rest > 0) {
       a.rest -= dt
@@ -821,6 +869,7 @@ export class Simulation {
         if(d>=.72||d===0)continue
         const scale=(.72-d)*.5/d
         for(const actor of [a,b]){
+          if(actor.bench)continue
           const m=actor===a?-scale:scale,x=actor.x+dx*m,z=actor.z+dz*m
           if(!this.world.blocked(x,z,.31)){actor.x=x;actor.z=z}
         }

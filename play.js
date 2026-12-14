@@ -1,5 +1,6 @@
 import {Simulation} from './simulation.js'
 import {clamp} from './world.js'
+import {stopLine} from './junctions.js'
 import {profile,velocity,localize,moveHull,recordHit,recoverPerson} from './impacts.js'
 const {abs,sin,cos,atan2,hypot,max,min,PI}=Math
 export const turn=(a,b)=>atan2(sin(a-b),cos(a-b))
@@ -197,7 +198,8 @@ export class Game{
       const node=alignment>0?road.b:road.a
       const inbound=alignment>0?road.points.at(-1).yaw:road.points[0].yaw+PI
       p.wrongWay=abs(alignment)>.8&&lateral*alignment<-.9&&distance>12&&road.length-distance>12
-      if(this.approach===road&&this.stopDistance>9.3&&distance<=9.3&&distance>8&&
+      const line=road.crossings?stopLine(road,alignment>0?-1:1):0
+      if(this.approach===road&&this.stopDistance>line&&distance<=line&&distance>line-1.3&&
           abs(alignment)>.82&&lateral*alignment>0&&!this.sim.green(node,inbound))
         this.sim.offence('Red light',1,p)
       this.approach=road;this.stopDistance=distance

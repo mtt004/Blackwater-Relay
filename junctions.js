@@ -69,12 +69,56 @@ export function sidewalkProfiles(roads){
       save(b,-1,corners.map(c=>c[1]))
     }
   }
+  // A zebra crossing needs the full road width even where the two kerb
+  // corners end at different chainages. Share its setback with the walkers,
+  // stop lines, driving lanes and signal supports.
+  for(const [road,{start,end}] of ends){
+    const inset=profile=>road.rural?7:Math.max(7.12,
+      profile[1].cuts[2]+1.47,profile[-1].cuts[2]+1.47)
+    road.crossings=[inset(start),inset(end)]
+  }
   return ends
 }
+
+export function kerbDrop(road,d,edge){
+  if(road.rural||edge>=3.5)return 0
+  const [start,end]=road.crossings
+  const fromCentre=Math.min(abs(d-start),abs(road.length-d-end))
+  return .119*Math.max(0,Math.min(1,(1.69-fromCentre)/.79))*
+    Math.min(1,(3.5-edge)/3.24)
+}
+
+// Distance from a junction centre to the centre of its 36 cm stop line.
+export const stopLine=(road,dir)=>road.crossings[dir>0?0:1]+2.06
 
 // Fan a few rows into the mitre while keeping the paving scale constant.
 export function alongWalk(d,i,start,end,length){
   if(d<start.blend)return d+(start.cuts[i]-start.min)*(start.blend-d)/(start.blend-start.min)
   if(length-d<end.blend)return d-(end.cuts[i]-end.min)*(end.blend-length+d)/(end.blend-end.min)
   return d
+}
+
+// Keep the lens facing the original approach so its phase still matches the
+// traffic controller. Use the opposite pavement if the fork is too narrow.
+export function signalSite(w,road,dir,signals){
+  const node=dir===1?road.a:road.b
+  const yaw=dir===1?road.points[0].yaw:road.points.at(-1).yaw+PI
+  const cross=road.crossings[dir===1?0:1]
+  for(const span of [[cross+1.63,cross+1.87,cross-1.64,cross+2.16,cross-2.05],[-7,-8,-9,-10,-11,-12,-13,-14,-15,-16,-17,-18,-19,-20]]){
+    for(const side of [1,-1])for(const d of span){
+      const p=roadSection(road,dir>0?d:road.length-d)
+      for(const margin of (d<0?[.62,-1,-3,2,3,4,5,6,7]:[.62,1.22,1.86])){
+        const offset=side*dir*(road.width/2+margin)
+        const x=p.x+p.c*offset,z=p.z-p.s*offset
+        if((x-w.nodes[node].x)*sin(yaw)+(z-w.nodes[node].z)*cos(yaw)>cross+2.16)continue
+        if(!w.clearOfRoads(x,z,.39)||w.solid(x,z,.42))continue
+        if(d<0){
+          const {dist,road:near}=w.nearest(x,z)
+          if(!near||dist>near.width/2+2.2)continue
+        }
+        if(signals.some(a=>(x-a.x)**2+(z-a.z)**2<1.4))continue
+        return {x,z,yaw,node}
+      }
+    }
+  }
 }

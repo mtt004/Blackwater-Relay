@@ -78,7 +78,7 @@ export function lighting(scene,renderer,world){
       shadow.camera.updateProjectionMatrix()
       last=-1
     }
-    if(last<0||frame-last>=q.interval||Math.hypot(lastX-p.x,lastZ-p.z)>6||Math.abs(lastDay-day)>.025){
+    if(last<0||frame<=last||frame-last>=q.interval||Math.hypot(lastX-p.x,lastZ-p.z)>6||Math.abs(lastDay-day)>.025){
       const snap=q.span*2/q.shadow
       sun.target.position.set(Math.round(p.x/snap)*snap,p.y,Math.round(p.z/snap)*snap)
       sun.position.copy(sun.target.position).addScaledVector(direction,134)

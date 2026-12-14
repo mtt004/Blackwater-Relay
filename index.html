@@ -79,7 +79,16 @@ label{display:flex;align-items:center;gap:8px}
 #conditions{font-size:11px;font-weight:600;letter-spacing:1.5px;text-transform:uppercase}
 #free #nav{border-color:#59ebeb;font-size:14px}
 #free #chain{color:#ffde9d}
-#loading{padding:24px;text-align:center}
+#loading{padding:24px;text-align:center;background:radial-gradient(ellipse at 50% 150%,#2b7d82 0,#103b49 46%,#051b29 88%)}
+#loading .caps{letter-spacing:4px}
+#loadMeter{appearance:none;border:0;width:min(280px,68vw);height:3px;background:#ffffff26;color:var(--gold)}
+#loadMeter::-webkit-progress-bar{background:transparent}
+#loadMeter::-webkit-progress-value{background:var(--gold);transition:width .22s}
+#loadMeter::-moz-progress-bar{background:var(--gold)}
+#loading svg{width:72px;height:54px}
+#loading svg path:first-child{animation:rise 2.7s ease-in-out alternate infinite;transform-origin:center}
+@keyframes rise{0%{transform:translateY(7px) scaleY(.64);opacity:.65}100%{transform:translateY(0);opacity:1}}
+@media(prefers-reduced-motion:reduce){#loading svg path:first-child{animation:none}}
 #loading h2{font:italic 44px Georgia,serif;margin:0}
 #progress{max-width:530px}
 #errorDetails{max-width:min(650px,90vw);overflow-wrap:anywhere;color:#a6cdce}
@@ -154,13 +163,16 @@ select{background:#143946;border:1px solid #ffffff66;color:var(--paper);padding:
 </div></section>
 <section id="arrest" hidden><div class="caps">Polizia municipale</div><h2>Detained</h2><button class="action" id="restart">Return to the city <b>→</b></button></section>
 <div id="perf" hidden></div>
-<div id="loading" role="status"><div class="caps">Porto Lucente</div><h2 id="issue" hidden></h2><span id="progress">Opening the city…</span>
+<div id="loading" role="status">
+<svg class="sun" viewBox="0 0 64 46" aria-hidden="true"><path fill="currentColor" d="M9 24a23 23 0 0 1 46 0z"/><path stroke="currentColor" stroke-width="3.4" fill="none" d="M0 29h64M7 36h50M17 43h30"/></svg>
+<div class="caps">Porto Lucente</div><h2 id="issue" hidden></h2><progress id="loadMeter" max="1" value="0" aria-label="Game loading"></progress><span id="progress">Loading skies and surfaces…</span>
 <button id="retry" class="action" hidden>Retry launch</button><details id="errorDetails" hidden><summary>Technical details</summary><p></p></details></div>
 <script>
 window.showIssue=function(title,help,error){
   const el=id=>document.getElementById(id)
   el('loading').hidden=el('issue').hidden=el('retry').hidden=false
   el('issue').textContent=title
+  el('loadMeter').hidden=true
   el('progress').textContent=help
   el('errorDetails').hidden=!error
   el('errorDetails').querySelector('p').textContent=error||''

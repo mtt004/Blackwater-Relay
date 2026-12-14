@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {canvasMap} from './streets.js'
-import {bounds,clamp,random,shore} from './world.js'
+import {bounds,clamp,random,shore,height} from './world.js'
+import {terrainStep} from './terrain.js'
 import {texture} from './assets.js'
 import {skyLight} from './weather.js'
 import {reflection} from './reflection.js'
@@ -8,34 +9,40 @@ const {sin,cos,PI}=Math
 
 // A small signed-distance lookup follows the actual coast, including new
 // coves. Only the first 70 m offshore need depth-dependent colour and foam.
-function coastline(world){
-  const w=768,h=512,{left,right,top,bottom}=bounds
-  const data=new Uint8Array(w*h)
+export function coastline(world){
+  const {left,right,top,bottom}=bounds
+  const w=1+(right-left)/terrainStep,h=1+(bottom-top)/terrainStep
+  // Grid-aligned samples let surf follow the actual two triangles under
+  // each wave. Pack near-shore ground elevation at millimetre precision.
+  const field=new Uint8Array(4*w*h)
   for(let j=0,k=0;j<h;j++)for(let i=0;i<w;i++){
-    const x=left+(i+.5)*(right-left)/w,z=top+(j+.5)*(bottom-top)/h
-    data[k++]=clamp((12-shore(x,z))*3,0,255)
+    const x=left+i*terrainStep,z=top+j*terrainStep,d=shore(x,z)
+    const y=d< -21?-5:d>20?5:height(x,z,d)-.085
+    const level=Math.round(clamp(y+5,0,10)*6553.5)
+    field[k++]=Math.round(clamp((12-d)*3,0,255))
+    k++
+    field[k++]=level>>8
+    field[k++]=level&255
   }
   // Static soft shadows around jetties and moored hulls. The boats
   // themselves are shaded in the water shader using their current pose.
-  const field=new Uint8Array(2*w*h)
-  for(let i=0;i<w*h;i++)field[i*2]=data[i]
-  const dx=(right-left)/w,dz=(bottom-top)/h
+  const dx=terrainStep,dz=terrainStep
   for(const a of [...world.docks,...world.moorings]){
     const pier=a.yaw===undefined
     const r=pier?38:12
     for(let j=Math.floor((a.z-r-top)/dz);j<(a.z+r-top)/dz;j++){
       for(let i=Math.floor((a.x-r-left)/dx);i<(a.x+r-left)/dx;i++){
-        const x=left+(i+.5)*dx-a.x,z=top+(j+.5)*dz-a.z
+        const x=left+i*dx-a.x,z=top+j*dz-a.z
         const distance=pier?Math.hypot(x,Math.max(0,Math.abs(z)-25)):Math.hypot(x,z*.62)
-        const k=(j*w+i)*2+1
+        const k=(j*w+i)*4+1
         field[k]=Math.max(field[k],Math.round(230*Math.exp(-distance*distance/(pier?18:10))))
       }
     }
   }
-  const map=new T.DataTexture(field,w,h,T.RGFormat)
+  const map=new T.DataTexture(field,w,h,T.RGBAFormat)
   map.magFilter=map.minFilter=T.LinearFilter
   map.needsUpdate=true
-  return {map,bounds:new T.Vector4(left,top,1/(right-left),1/(bottom-top))}
+  return {map,bounds:new T.Vector4(left-dx*.5,top-dz*.5,1/(dx*w),1/(dz*h))}
 }
 function ripples(){
   const map=canvasMap(256,256,(ctx,n)=>{
@@ -51,12 +58,31 @@ function ripples(){
         slopes[i++]+=b*f
       }
     }
+    // Blue holds two scales of seamless cellular foam. A bubble wall is
+    // the narrow boundary between the two nearest irregular air pockets.
+    function bubbles(size){
+      const points=Float32Array.from({length:size*size*2},rand)
+      return (x,y)=>{
+        const a=x*size/n,b=y*size/n,u=Math.floor(a),v=Math.floor(b)
+        let first=10,second=10
+        for(let j=v-1;j<=v+1;j++)for(let k=u-1;k<=u+1;k++){
+          const at=((j+size)%size*size+(k+size)%size)*2
+          const d=(k+.08+points[at]*.84-a)**2+(j+.08+points[at+1]*.84-b)**2
+          if(d<first){second=first;first=d}
+          else if(d<second)second=d
+        }
+        const gap=Math.sqrt(second)-Math.sqrt(first)
+        return 1/(1+gap*gap*34)
+      }
+    }
+    const coarse=bubbles(14),fine=bubbles(37)
     const img=ctx.createImageData(n,n)
     for(let i=0,j=0;i<n*n*2;i+=2,j+=4){
       const dx=slopes[i],dy=slopes[i+1],scale=126/Math.sqrt(dx*dx+dy*dy+1)
       img.data[j]=128+dx*scale
       img.data[j+1]=128+dy*scale
-      img.data[j+2]=128+scale
+      const x=(j/4)%n,y=Math.floor(j/4/n)
+      img.data[j+2]=151*coarse(x,y)+83*fine(x,y)+rand()*21
       img.data[j+3]=255
     }
     ctx.putImageData(img,0,0)
@@ -98,11 +124,24 @@ const oceanFragment=`
   ${skyLight}
   varying vec3 point;
   varying vec2 tilt;
-  uniform sampler2D normals,sand,seabed,mirrorMap;
+  uniform sampler2D normals,sand,seabed,mirrorMap,beach;
   uniform mat4 mirrorMatrix;
   uniform float time,rain,day,mirrorLight,boatSpeed;
   uniform vec3 sun,horizon,tint;
   uniform vec4 coast,hull;
+  float bedAt(ivec2 p){
+    return dot(texelFetch(sand,p,0).ba,vec2(256.,1.))*(10./257.)-5.;
+  }
+  float seabedHeight(vec2 p){
+    vec2 grid=(p-coast.xy)/${terrainStep}.0-.5;
+    ivec2 cell=ivec2(floor(grid));
+    vec2 t=fract(grid);
+    float r=bedAt(cell+ivec2(1,0)),b=bedAt(cell+ivec2(0,1));
+    float corner=bedAt(cell),opposite=bedAt(cell+ivec2(1));
+    float upper=corner*(1.-t.x-t.y)+r*t.x+b*t.y;
+    float lower=opposite*(t.x+t.y-1.)+r*(1.-t.y)+b*(1.-t.x);
+    return mix(upper,lower,step(1.,t.x+t.y));
+  }
   void main(){
     vec3 eye=cameraPosition-point;
     float d=length(eye);
@@ -112,8 +151,9 @@ const oceanFragment=`
     vec2 drift=vec2(.017,-.011)*time;
     vec2 broad=texture2D(normals,mat2(.031,.009,-.009,.031)*point.xz+drift*.58).xy;
     vec2 a=texture2D(normals,point.xz/12.3+drift+(broad-.5)*.07).xy;
-    vec2 b=texture2D(normals,mat2(.127,.141,-.141,.127)*point.xz-drift*1.37+a*.036).xy;
-    vec2 c=texture2D(normals,point.zx/2.34-time*.044+a*.083).xy;
+    vec3 medium=texture2D(normals,mat2(.127,.141,-.141,.127)*point.xz-drift*1.37+a*.036).xyz;
+    vec3 detail=texture2D(normals,point.zx/2.34-time*.044+a*.058).xyz;
+    vec2 b=medium.xy,c=detail.xy;
     vec2 chop=broad+a-1.+(b-.5)*.87+(c-.5)*(.42+rain*.7);
     float chopScale=(.19+.1*rain)*mix(.45,1.,smoothstep(.4,23.,depth));
     vec3 n=normalize(vec3(chop.x*chopScale-tilt.x,1.,chop.y*chopScale-tilt.y));
@@ -157,10 +197,26 @@ const oceanFragment=`
     float crest=mod(surf+time*1.54,7.2);
     float breaker=(1.-smoothstep(.1,1.23,abs(crest-3.)))*(1.-smoothstep(-1.,8.,surf));
     float wash=(1.-smoothstep(.0,1.8,abs(surf+1.24+1.08*sin(time*1.16))));
+    float edgeFade=1.;
+    vec2 beachUv=point.xz/17.;
+    vec2 bx=dFdx(beachUv),by=dFdy(beachUv);
+    if(depth<6.&&d<116.){
+      float column=max(point.y-seabedHeight(point.xz),0.);
+      float wade=(1.-smoothstep(.03,.87,column))*(1.-smoothstep(68.,116.,d));
+      vec3 sandColor=textureGrad(beach,beachUv+chop*.004*column,bx,by).rgb;
+      float ripple=cos(83.*a.y+9.*c.y)*cos(59.*b.x+time);
+      vec3 shallow=sandColor*vec3(2.07,1.95,1.83)*(.12+day*.8);
+      shallow=mix(shallow,vec3(.15,.41,.35)*(.1+.9*day),smoothstep(.05,.62,column));
+      shallow+=tint*.146*pow(max(0.,ripple),4.)*smoothstep(.04,.47,column);
+      edgeFade=smoothstep(.001,.043,column+.026*(detail.z-.5));
+      water=mix(water,mix(shallow,reflected,(.078+.41*fresnel)*edgeFade)*(1.-mooring*.63),wade);
+      wash=max(wash*.68,wade*(1.-smoothstep(.021,.126,abs(column-.083+chop.x*.08))));
+    }
     float rimWidth=.11+planing*(.22+.3*(1.-fore));
     float rim=1.-smoothstep(.0,rimWidth,abs(hullDistance-.05+.31*chop.y));
     rim*=.115+.77*planing*(1.-smoothstep(1.48,2.76,stern));
-    float foam=(breaker*.75+wash*.86+rim)*smoothstep(.16,.66,c.y+.24*(b.x-.5));
+    float bubbles=smoothstep(.26,.68,detail.z*.68+medium.z*.43+.22*(b.x-.5));
+    float foam=(breaker*.71+wash*.81+rim)*(.16+.84*bubbles)*edgeFade;
     water=mix(water,vec3(.81,.94,.96)*(.12+.88*day),clamp(foam,0.,.95));
     water=mix(water,horizon,smoothstep(121.-rain*78.,775.-rain*535.,d));
     gl_FragColor=vec4(water,1.);
@@ -198,12 +254,12 @@ function wake(scene,uniforms){
       uniform sampler2D normals;
       uniform float time,day;
       void main(){
-        vec2 bubble=texture2D(normals,coord*.163+time*.023).rg;
-        vec2 spray=texture2D(normals,coord*.61+time*.036).rg;
+        vec3 bubble=texture2D(normals,coord*.163+time*.023).rgb;
+        vec3 spray=texture2D(normals,coord*.61+time*.036).rgb;
         float u=abs(foam.x+(bubble.y-.5)*.39);
         float trail=1.-smoothstep(.0,.29,abs(u-.73));
         float churn=(1.-smoothstep(.09,.65,u))*2.24*exp(-foam.y*2.16);
-        float bits=smoothstep(-.08,.83,spray.x+.82*(bubble.x-.5));
+        float bits=smoothstep(-.12,.83,.82*spray.z+.44*bubble.z+.48*(bubble.x-.5));
         float opacity=(1.46*trail+churn+.26)*bits*foam.z*(1.-smoothstep(.72,1.,u));
         gl_FragColor=vec4(vec3(.69,.91,.95)*(.21+.79*day),clamp(opacity,0.,.93));
         #include <tonemapping_fragment>
@@ -245,7 +301,7 @@ function wake(scene,uniforms){
 export function water(scene,world,lighting){
   const shoreMap=coastline(world)
   const uniforms={...lighting,normals:{value:ripples()},sand:{value:shoreMap.map},coast:{value:shoreMap.bounds},
-    seabed:{value:texture('scree')},hull:{value:new T.Vector4()},boatSpeed:{value:0}}
+    seabed:{value:texture('scree')},beach:{value:texture('beach')},hull:{value:new T.Vector4()},boatSpeed:{value:0}}
   const reflect=reflection(uniforms,true)
   // Stationary wave phases, densely tessellated in the first few metres.
   const grid=new T.PlaneGeometry(2,2,128,128).rotateX(-PI/2)

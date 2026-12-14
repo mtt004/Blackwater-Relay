@@ -7,6 +7,13 @@ import {streetLife} from './props.js'
 import {lighting} from './light.js'
 import {waveHeight} from './water.js'
 import {fitCar,floorAt} from './contact.js'
+import {vehicleLight} from './vehicleLight.js'
+import {optics} from './optics.js'
+import {roadLight} from './roadLight.js'
+import {drivingEffects} from './drivingEffects.js'
+import {sandTracks} from './sandTracks.js'
+import {distantCrowd} from './crowd.js'
+import {shopMirror} from './shopMirror.js'
 import {landmarks} from './landmarks.js'
 import {dist} from './play.js'
 import {clamp,height} from './world.js'
@@ -95,6 +102,9 @@ function guidance(scene,game){
   }
 }
 function actors(scene,game){
+  const effects=drivingEffects(scene)
+  const prints=sandTracks(scene)
+  const crowd=distantCrowd(scene)
   const pool=new Map(),dummy=new T.Object3D(),foot=new T.Vector3()
   const map=canvasMap(64,64,ctx=>{
     const g=ctx.createRadialGradient(32,32,5,32,32,32)
@@ -105,16 +115,18 @@ function actors(scene,game){
     new T.MeshBasicMaterial({map,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2}),600)
   shadows.frustumCulled=false;scene.add(shadows)
   const halo=canvasMap(64,64,ctx=>{
-    const g=ctx.createRadialGradient(32,32,1,32,32,32)
-    g.addColorStop(0,'white');g.addColorStop(.23,'#ffffff77');g.addColorStop(1,'#ffffff00')
+    const g=ctx.createRadialGradient(32,32,0,32,32,32)
+    g.addColorStop(0,'white');g.addColorStop(.075,'#ffffffa4')
+    g.addColorStop(.18,'#ffffff52');g.addColorStop(.34,'#ffffff20')
+    g.addColorStop(.65,'#ffffff07');g.addColorStop(1,'#ffffff00')
     ctx.fillStyle=g;ctx.fillRect(0,0,64,64)
   })
   const lights=new T.InstancedMesh(new T.PlaneGeometry(1,1),
     new T.MeshBasicMaterial({map:halo,transparent:true,depthWrite:false,blending:T.AdditiveBlending}),640)
-  const beam=new T.SpotLight(0xfff5de,0,38,.55,.65,1.8)
+  const beam=new T.SpotLight(0xfff0d9,0,41,.49,.85,1.79)
   const tracks=new T.InstancedMesh(new T.PlaneGeometry(.21,1).rotateX(-PI/2),
     new T.MeshBasicMaterial({color:0x161823,transparent:true,opacity:.48,depthWrite:false}),256)
-  let last,slot=0
+  let last,slot=0,session
   tracks.count=0
   lights.frustumCulled=tracks.frustumCulled=false
   scene.add(lights,beam,beam.target,tracks)
@@ -123,9 +135,15 @@ function actors(scene,game){
   return (camera,q,dt)=>{
     frustum.setFromProjectionMatrix(view.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
     const {sim,p}=game,t=sim.time
+    effects.begin(game)
+    prints.begin(game)
+    crowd.begin()
+    if(session!==sim.starter){
+      last=null;tracks.count=slot=0;session=sim.starter
+    }
     const dusk=1-T.MathUtils.smoothstep(game.daylight,.14,.57)
     lights.count=0
-    beam.intensity=p.mode==='car'?540*dusk:0
+    beam.intensity=p.mode==='car'?188*dusk:0
     if(beam.intensity){
       const x=sin(p.yaw),z=cos(p.yaw)
       beam.position.set(p.x+2.22*x,p.y+.93,p.z+2.22*z)
@@ -180,13 +198,25 @@ function actors(scene,game){
       if(d>19&&!frustum.intersectsSphere(sphere))continue
       const entry=pool.get(a)||[]
       if(!pool.has(a))pool.set(a,entry)
-      const lod=d<q.actors*(car||boat?1.45:1)+(entry.near?6:0)||a===p.vehicle||a.siren?0:1
-      entry.near=lod===0
+      const lod=d<q.actors*(car||boat?1.45:1)+(entry.near?6:0)||a===p.vehicle||a.siren||a.bench?0:1
+      if(lod&&!car&&!boat&&crowd.add(a,entry,y,dt)){
+        if(d<86){
+          dummy.rotation.set(0,a.yaw,0)
+          contact(a.x,y+.03,a.z,1.03,.87)
+        }
+        entry.near=false
+        continue
+      }
       let model=entry[lod]
       if(!model){
         model=entry[lod]=(lod?createDistantActor:createActor)(a.kind,a.seed)
         scene.add(model)
       }
+      if(!lod&&!entry.near&&entry.palette){
+        model.phase=entry.phase
+        model.gait=entry.gait
+      }
+      entry.near=lod===0
       model.visible=true
       let pitch=0,roll=0
       const s=sin(a.yaw),c=cos(a.yaw)
@@ -204,10 +234,15 @@ function actors(scene,game){
         roll=(wave(c,-s)-wave(-c,s))*.46
       }
       model.position.set(a.x,y,a.z)
+      if(a.bench)model.seatHeight=a.bench.y-y
+      if(car||boat)effects.trace(game,a,y,d,q)
       model.rotation.set(pitch+(a.dive||0),a.yaw,roll+(a.lean||0),'YXZ')
-      if(car&&a.occupied&&(dusk||a.braking||a.siren)&&lights.count<634){
+      if(car&&(a.occupied||a.siren)&&(dusk||a.braking||a.siren)&&lights.count<634){
         const type=a.kind==='police'?0:a.seed%4
         const length=[2.23,2.01,2.24,2.248][type],belt=[.936,.962,1.064,.872][type]
+        const facing=((camera.position.x-a.x)*s+(camera.position.z-a.z)*c)/max(d,.01)
+        const head=dusk*T.MathUtils.smoothstep(facing,.11,.98)
+        const tail=T.MathUtils.smoothstep(-facing,-.06,.79)
         const flare=(x,y,z,size,color,strength)=>{
           dummy.position.set(x,y,z).applyQuaternion(model.quaternion).add(model.position)
           dummy.quaternion.copy(camera.quaternion);dummy.scale.setScalar(size);dummy.updateMatrix()
@@ -215,9 +250,10 @@ function actors(scene,game){
           lights.setColorAt(lights.count++,tint.set(color).multiplyScalar(strength))
         }
         for(const side of [-1,1]){
-          if(dusk)flare(side*.59,belt-.265,length+.1,1.65,0xfff4d9,1.5*dusk)
-          if(dusk||a.braking)flare(side*.55,belt-.19,-length-.07,a.braking?1.12:.66,0xff3012,a.braking?2:dusk)
-          if(a.siren&&sin(t*19)*side>0)flare(side*.42,1.67,0,2.9,side>0?0x126cff:0xff271d,2)
+          if(head&&a.occupied)flare(side*.59,belt-.265,length+.074,1.69,0xfff5e2,head*1.44)
+          if(tail&&a.occupied&&(dusk||a.braking))flare(side*.59,belt-.184,-length-.06,a.braking?1.05:.73,
+            0xff2111,tail*(a.braking?.93:dusk*.47))
+          if(a.siren&&sin(t*19)*side>0)flare(side*.36,1.67,-.18,2.45,side>0?0x126cff:0xff271d,1.45)
         }
       }
       if(!lod)animateActor(model,dt,t,a.speed,a.steer,a.siren,a.braking,a===p.vehicle?'player':a.occupied,a===p?game.jump:0,a)
@@ -232,12 +268,16 @@ function actors(scene,game){
           contact(a.x,y+.03-jump,a.z,1.03,.87)
           if(!lod&&d<17&&jump<.12)for(const side of [-1,1]){
             model.rig['foot'+side].getWorldPosition(foot)
+            prints.touch(game,a,model,foot,side)
             if(foot.y-y<.24)contact(foot.x+.055*s,y+.018-jump,foot.z+.055*c,.28,.49)
           }
         }
       }
     }
     shadows.count=count;shadows.instanceMatrix.needsUpdate=true
+    effects.draw(game.daylight)
+    prints.draw(game)
+    crowd.finish()
     lights.visible=lights.count>0
     if(lights.visible)lights.instanceMatrix.needsUpdate=lights.instanceColor.needsUpdate=true
   }
@@ -248,9 +288,15 @@ export class View{
     this.game=game
     this.camera=new T.PerspectiveCamera(61,1,.075,2100)
     this.camera.layers.enable(1)
+    this.camera.layers.enable(2)
+    this.camera.layers.enable(3)
     this.renderer=new T.WebGLRenderer({canvas,context,powerPreference:'high-performance',antialias:true})
     this.renderer.info.autoReset=false
     this.light=lighting(scene,this.renderer,game.world)
+    this.coating=vehicleLight()
+    this.glazing=shopMirror(game.world)
+    this.roadLight=roadLight()
+    this.output=optics(this.renderer)
     this.updateProps=streetLife(scene,game.world,game.sim)
     this.updateStreets=streets(scene,game.world)
     this.buildings=architecture(scene,game.world)
@@ -317,9 +363,12 @@ export class View{
     this.landmarks(focus,q,t,game)
     this.guidance(focus)
     renderer.info.reset()
+    this.roadLight(renderer,game,focus,q)
     this.light(focus,q,t,this.frame,game,camera)
     this.updateStreets.reflect(renderer,camera,scene,focus,q,this.frame,game)
-    renderer.render(scene,camera)
+    this.coating(renderer,scene,game,focus,q,this.frame,intro)
+    this.glazing(renderer,camera,scene,q,this.frame,intro)
+    this.output(scene,camera,q,game.daylight)
     this.frame++
   }
 }

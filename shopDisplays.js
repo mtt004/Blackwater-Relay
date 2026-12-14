@@ -9,7 +9,7 @@ const cases=[
   [7,4],[3,2,0],[12,11],[12,2,1], [6,7],[9,8,7],rack,[7,4,6]
 ]
 export function merchandise(sign,index,seed,category){
-  const hold=category==='hotel'?[13,14,15]:category==='winery'?[5,14]:
+  const hold=category==='winery'?[5,14]:
     category==='market'?[6,7,5,9]:cases[sign]||food
   return hold[(seed+index)%hold.length]+1
 }
@@ -205,8 +205,28 @@ export function displayAtlas(){
       fill('#1d2021',114,170,68,39);fill('#151813',143,205,5,9)
       plant(300,214,.6)
     }else{
-      plant(i===14?101:269,322,1.62)
-      dais(i===14?217:51,292,120,37)
+      // Club chairs on turned feet, with a floor lamp or a big leafy plant.
+      if(i===15){
+        ellipse('#241817',294,328,39,6)
+        fill(brass(291,6),291,147,6,181)
+        glow(294,179,121,'#ffe197bb')
+        path(shade(253,0,84,0,'#975831','#fff0a8','#da9351'),'M266 139 H322 L338 188 H250 Z')
+        ellipse('#fff5b5',294,188,43,4)
+      }else plant(77,322,1.38)
+      const seat=(x,y)=>{
+        c.save()
+        c.translate(x,y)
+        ellipse('#130c0b98',0,0,65,7)
+        for(const s of [-1,1])fill('#402a22',s*43-3,-23,6,25)
+        path(shade(-50,0,100,0,'#402217','#a56448','#965538','#66362a'),
+          'M-49 -33 L-57 -76 Q-57 -93 -37 -94 L37 -94 Q57 -93 57 -76 L49 -33 Z')
+        for(const y of [-76,-59])for(const x of [-24,0,24])ellipse('#4e291e',x,y,2,2)
+        fill(shade(0,-38,0,26,'#e49d63','#91472c','#64321b'),-49,-38,98,26)
+        for(const x of [-58,42])fill(shade(x,0,16,0,'#663025','#b3683d','#57291c'),x,-57,16,42)
+        c.restore()
+      }
+      seat(i===14?243:129,324)
+      if(i===15)dais(178,292,66,42)
     }
     c.restore()
   }

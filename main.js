@@ -10,17 +10,31 @@ import {dist} from './play.js'
 const $=id=>document.getElementById(id)
 let context,contextError
 try{context=$('city').getContext('webgl2',{antialias:true,powerPreference:'high-performance'})}catch(e){contextError=e.message}
-if(context)loadImages().then(boot)
+if(context)boot()
 else window.showIssue('3D graphics unavailable','This game needs WebGL 2. Turn on graphics acceleration in Chrome or Edge and restart the browser. If the problem continues, check your graphics driver or try another device.',contextError||'The browser declined a WebGL 2 context.')
 
-function boot(){
+// Yield between setup stages so a cold shader cache never looks like a
+// white or frozen tab. The bar advances on completed work, not a timer.
+const stage=(title,amount)=>{
+  if(!window.launchStopped){
+    $('progress').textContent=title
+    $('loadMeter').value=amount
+  }
+  return new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)))
+}
+async function boot(){
+await loadImages(f=>{$('loadMeter').value=f*.18})
+await stage('Laying out the city…',.18)
 const game=new Game(makeWorld()),{sim,p,world}=game
 let storage
 try{storage=localStorage}catch{}
 const tour=game.tour=new Roam(game,storage)
 game.daylight=1
+await stage('Building the waterfront…',.31)
 const view=new View(game,$('city'),context),sound=new Sound()
+await stage('Drawing the road map…',.58)
 const drawMap=cartography(game,$('mini'),$('atlas'))
+await stage('Preparing light and reflections…',.72)
 const config={preset:0,density:75,volume:45,adaptive:true,counter:false,weather:'Changing',sky:'Cycle'}
 try{Object.assign(config,JSON.parse(localStorage.getItem('porto-lucente-v1')))}catch{}
 let playing=false,screen='intro',prev=performance.now(),frames=0,elapsed=0,acc=0,fps=0,lastMap=0
@@ -257,8 +271,11 @@ function loop(now){
       sound.update(game,dt,config.volume*.01)
       if(sim.arrested)show('arrest')
     }
-    measure(raw)
-    $('loading').hidden=true
+    if(view.frame===1&&!window.launchStopped){
+      $('loadMeter').value=1
+      $('loading').hidden=true
+      prev=performance.now()
+    }else if(raw>0)measure(raw)
   }
   requestAnimationFrame(loop)
 }

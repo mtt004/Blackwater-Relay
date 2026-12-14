@@ -1,5 +1,7 @@
 import * as T from 'three'
+import {baked} from './assets.js'
 import {finishFacade,daylight} from './facadeMaterial.js'
+import {skyline,hotelStyle} from './skyline.js'
 import {merchandise} from './shopDisplays.js'
 
 // One atlas for the whole town. Each upper facade panel covers six bays
@@ -300,7 +302,20 @@ function paintAtlas() {
           fill(['#9aca51','#456633','#b39333','#b85461','#ef9484'][Math.floor(rand()*5)],x-27+rand()*54,y-rand()*53,9,10)
         }
       }
-    } else if (door||i===9) {
+    } else if(i===9){
+      // Lobby gallery. Keep lift doors in the entrance bay only.
+      fill('#b69a74',77,148,246,95)
+      fill('#e3d0af',80,151,240,89)
+      fill(fade(159,72,'#426783','#d6aca0'),92,159,216,72)
+      for(let x=92;x<308;x++){
+        const ridge=189+9*Math.sin(x*.028)+3*Math.sin(x*.097)+rand()*2
+        fill('#4d5957',x,ridge,1,207-ridge)
+      }
+      fill(fade(206,25,'#c6a779','#345664'),92,206,216,25)
+      for(let j=0;j<94;j++)fill('#ffedc18a',92+rand()*199,206+rand()*24,rand()*15,.7)
+      fill('#3c241b',52,265,296,10)
+      for(const x of [68,322])fill('#3a211c',x,275,8,26)
+    } else if (door) {
       fill('#44362a',110,147,180,154)
       for(const x of [116,204]){
         fill('#171412',x,151,80,148)
@@ -384,7 +399,7 @@ function paintAtlas() {
 
 // Rough plaster and polished glazing share a draw, but have different
 // responses to the sky and the sun. Match the atlas cells used by bay().
-function surfaceResponse(lit=false){
+export function surfaceResponse(lit=false){
   const canvas=document.createElement('canvas')
   canvas.width=width/4;canvas.height=height/4
   const ctx=canvas.getContext('2d')
@@ -451,9 +466,9 @@ function facadeBuilder() {
   function face(x,z,r,t,y,h,...paint) {
     quad([x,y,z],[r,y,t],[r,y+h,t],[x,y+h,z],...paint)
   }
-  function display(x,z,r,h,skin,caseId){
+  function display(x,z,r,h,skin,caseId,endZ=z,y=0){
     if(caseId) shopfronts.push([positions.length/3,caseId])
-    face(x,z,r,z,0,h,skin)
+    face(x,z,r,endZ,y,h,skin)
   }
   function roof(x,z,w,d,y,...paint) {
     quad([x,y,z+d],[x+w,y,z+d],[x+w,y,z],[x,y,z],...paint)
@@ -484,31 +499,45 @@ function facadeBuilder() {
   return {quad,face,roof,box,mesh,display}
 }
 
+// Shared by the geometry and the reflected camera. The glass is set back
+// from its canopy and the stone arcades by different amounts.
+export function storeWindow({seed,style,name,nameId}){
+  const id=name&&names.includes(name)?names.indexOf(name):nameId??seed
+  const sign=style==='resort'?28+id%4:style==='winery'?32+id%4:style==='market'?36+id%4:
+    style==='port'?40+id%2:style==='hotel'?24+id%4:id%24
+  const arcade=style==='market'||style==='winery'||style==='shop'&&[3,7,11,20].includes(sign)
+  const recess=arcade?1.28:style==='shop'?.26+((seed>>2)%4)*.15:
+    style==='hotel'||style==='resort'?.79:0
+  return {sign,arcade,recess}
+}
+
 export function building({width:w,depth:d,height:h,seed,style,name,nameId,low,base},lod=0) {
   if (!material) {
-    const response=typeof document==='undefined'?null:surfaceResponse()
-    const {diffuse=null,glow=null}=response?surfaceResponse(true):{}
+    const packed=baked('facadeProperties',false)
+    const response=packed||(typeof document==='undefined'?null:surfaceResponse())
+    const {diffuse=null,glow=null}=packed?
+      {diffuse:baked('facades',true,4),glow:baked('illuminated',false)}:response?surfaceResponse(true):{}
     material=new T.MeshStandardMaterial({
       vertexColors:true,map:diffuse,emissiveMap:glow,emissive:0xffffff,emissiveIntensity:windowLight,
       roughness:1,metalness:response?1:0,roughnessMap:response,metalnessMap:response,alphaTest:.35
     })
     finishFacade(material)
   }
-  const {quad,face,roof,box,mesh,display:shopWindow}=facadeBuilder()
+  const builder=facadeBuilder()
+  const {quad,face,roof,box,mesh,display:shopWindow}=builder
   const winery=style==='winery', market=style==='market', resort=style==='resort'
   const shop=style==='shop'||market, hotel=style==='hotel'||resort, villa=style==='villa'||winery
   const old=style==='old', port=style==='port', office=style==='office'
   const art=office && seed%3===0
-  const id=name&&names.includes(name)?names.indexOf(name):nameId??seed
-  const sign=resort?28+id%4:winery?32+id%4:market?36+id%4:port?40+id%2:hotel?24+id%4:id%24
+  const {sign,arcade,recess}=storeWindow({seed,style,name,nameId})
   const wall=['#fff3db','#f3ba99','#ffe9b5','#c1d9d5','#ebc9ab','#f6f3f3','#ffcfb1','#ebafa1',
     '#e0dfbe','#c4c6cd','#e0a570','#b4d4cf','#fffcf0','#ed995f','#c9deea','#efcf81'][(seed>>4)%16]
+  const design=hotel?hotelStyle(seed,Math.round((h-4)/3.25)):null
   const skin=port?'shed':winery?'villa':market?'historic':old?['historic','shutter','historic','casa'][seed%4]:
-    villa?'villa':office?art?'deco':'glass':hotel?'hotel':['casa','shutter','deco','villa','historic','hotel'][seed%6]
+    villa?'villa':office?art?'deco':'glass':hotel?design.skin:['casa','shutter','deco','villa','historic','hotel'][seed%6]
   const tint=office?['#ffffff','#f2faff','#d9e6e8','#f1e2cb'][seed%4]:
-    resort?ivory:hotel?['#fffaf1','#ffd9ad','#edf7f6','#fae8dd','#ebceae'][seed%5]:wall
+    hotel?design.tint:wall
   const half=w/2, front=d/2, y0=Number.isFinite(low-base)?Math.min(-.4,low-base-.5):-3
-  const arcade=market || shop && (sign===3||sign===7||sign===11||sign===20) || winery
   const ground=port?h*.67:arcade&&!winery?4.65:shop||hotel?4:office?4.4:3.25
   const floors=Math.max(1,Math.round((h-ground)/3.25))
   const story=(h-ground)/floors
@@ -597,8 +626,8 @@ export function building({width:w,depth:d,height:h,seed,style,name,nameId,low,ba
       }
       return
     }
-    const across=lod===2?1:Math.ceil(bays/6)
-    const high=lod===2?Math.ceil(count/9):Math.ceil(count/3)
+    const across=lod===2&&!hotel&&!office?1:Math.ceil(bays/6)
+    const high=lod===2&&!hotel&&!office?Math.ceil(count/6):Math.ceil(count/3)
     for(let i=0;i<across;i++) for(let j=0;j<high;j++) {
       const a=Math.floor(i*bays/across), b=Math.floor((i+1)*bays/across)
       const c=Math.floor(j*count/high), e=Math.floor((j+1)*count/high)
@@ -658,16 +687,69 @@ export function building({width:w,depth:d,height:h,seed,style,name,nameId,low,ba
     }
   }
   if(lod===2) {
-    windows(-half,front,half,front,y0,ground-y0,1)
+    const retail=shop||hotel||office
+    const fascia=arcade?.54:.86
+    if(retail){
+      const bays=Math.max(2,Math.round(w/4.1))
+      for(let i=0;i<bays;i++){
+        const x=-half+i*w/bays
+        shopWindow(x,front,x+w/bays,ground-fascia,'front'+(hotel||office?9:displays[sign]??0),0)
+      }
+      face(-half,front,half,front,y0,-y0,'stone',sandstone)
+      face(-half,front,half,front,ground-fascia,fascia,'white',office?charcoal:signColors[sign])
+      if(!office){
+        const width=Math.min(w-.5,hotel?6.5:5.1)
+        face(-width/2,front+.03,width/2,front+.03,ground-fascia,fascia,'sign'+sign)
+      }
+    }else windows(-half,front,half,front,y0,ground-y0,1)
     sides(-half,half,front,back,y0,ground-y0,1)
     roof(-half,back,w,d,ground,'white',sandstone)
   } else {
-    const recess=arcade?1.28:shop?.26+((seed>>2)%4)*.15:hotel?.79:0
     const glazing=front-recess
     if(winery||market) {
       for(const [x,z1,x2,z2] of [[half,glazing,half,back],[half,back,-half,back],[-half,back,-half,glazing]]){
-        const n=Math.ceil(Math.hypot(x-x2,z1-z2)/5)
-        for(let i=0;i<n;i++) face(x+(x2-x)*i/n,z1+(z2-z1)*i/n,x+(x2-x)*(i+1)/n,z1+(z2-z1)*(i+1)/n,0,ground,'rubble')
+        const length=Math.hypot(x-x2,z1-z2),n=Math.ceil(length/5),span=length/n
+        const dx=(x2-x)/length,dz=(z2-z1)/length
+        // Local axes follow each wall. A market block has three other
+        // elevations facing the square, its lanes and service courtyards.
+        const point=(u,v=0)=>[x+u*dx-v*dz,z1+u*dz+v*dx]
+        function strip(u,q,v,y0,h,skin,paint){
+          face(...point(u,v),...point(q,v),y0,h,skin,paint)
+        }
+        function frame(u,q,y0,h,depth,paint){
+          const [cx,cz]=point((u+q)*.5,depth*.5)
+          const width=dx?q-u:depth,d=dx?depth:q-u
+          box(cx-width/2,y0,cz-d/2,width,h,d,paint,'white',true)
+        }
+        for(let i=0;i<n;i++){
+          const u=span*i,q=u+span
+          const id=(seed+7*i+(dx?0:dz<0?4:9))%11
+          strip(u,q,0,0,ground,'rubble')
+          const a=u+span*.172,e=q-span*.172,top=market?3.21:2.61
+          const door=id===2||id===9
+          const base=door?.03:winery?1.27:.78
+          const [px,pz]=point(a,.026),[ex,ez]=point(e,.026)
+          if(door||winery||id===8){
+            strip(a,e,.029,base,top-base,door?'front7':'vent',door?ivory:'#516456')
+          }else{
+            const display=[10,9,0,1,0,3,1,10,2,0,9][id]
+            shopWindow(px,pz,ex,top-base,'front'+display,merchandise(sign,id,seed,style),ez,base)
+            if(i===Math.floor(n/2)||i===0&&n>4)strip(a-.1,e+.1,.076,top+.23,.41,'sign'+sign)
+          }
+          for(const t of [a-.132,e])frame(t,t+.132,base-.064,top-base+.064,.117,trim)
+          frame(a-.21,e+.21,top,.17,.204,trim)
+          if(!door)frame(a-.19,e+.19,base-.11,.11,.181,sandstone)
+          if(!lod&&!door){
+            if(!winery)frame((a+e)/2-.04,(a+e)/2+.04,base,top-base,.063,charcoal)
+            if(market&&id%3!==1){
+              const c=details[sign%4]
+              const p=(u,y,v)=>{const [a,b]=point(u,v);return [a,y,b]}
+              quad(p(a,top-.13,.48),p(e,top-.13,.48),p(e,top+.22,.13),p(a,top+.22,.13),c)
+              strip(a,e,.48,top-.284,.161,c)
+            }
+          }
+        }
+        strip(0,length,.015,.02,.38,'stone',sandstone)
       }
     } else sides(-half,half,glazing,back,0,ground,1)
     // Extend the foundation below the sloped terrain to close the downhill side.
@@ -683,12 +765,16 @@ export function building({width:w,depth:d,height:h,seed,style,name,nameId,low,ba
       const archBase=winery?2.05:2.65
       for(let i=0;i<bays;i++) {
         const x=-half+span*i
-        const display=office||hotel?9:market?[10,0,1,3][i%4]:winery?i%2?1:9:
-          displays[sign]===0 && (i+seed)%2===0?10:displays[sign]??0
         const door=i===entrance
+        const lobby=hotel||office
+        const cafe=hotel&&bays>=5&&(seed%2?i<entrance-1:i>entrance+1)
+        const display=cafe?0:lobby?9:market?[10,0,1,3][i%4]:winery?i%2?1:9:
+          displays[sign]===0 && (i+seed)%2===0?10:displays[sign]??0
         const deep=glazing-(door?.36:0)
+        const goods=cafe?((i+seed)%2?6:5):lobby?(i===entrance-1?14:15+(i+seed)%2):
+          merchandise(sign,i,seed,style)
         shopWindow(x,deep,x+span,ground,'front'+(door?(winery?7:hotel?5:4):display),
-          door?0:merchandise(sign,i,seed,hotel||office?'hotel':style))
+          door?0:goods)
         const px=x+(i===0?0:-frame/2)
         const py=arcade?archBase:ground
         box(px,0,glazing-.38,frame,py,frontEdge-glazing+.48,shopColor,arcade?'rubble':'white')
@@ -737,9 +823,9 @@ export function building({width:w,depth:d,height:h,seed,style,name,nameId,low,ba
       box(half-frame,0,glazing-.38,frame,arcade?archBase:ground,recess+.48,shopColor,arcade?'rubble':'white')
       if(!arcade) box(-half-.025,ground-.86,front-.03,w+.05,.86,.28,cap,'white',true)
       if(!office) {
-        const sw=Math.min(w-.5,hotel?6.5:5.1), px=(seed%3-1)*(w-sw)*.35
+        const sw=Math.min(w-.5,hotel?6.5:5.1), px=hotel?0:(seed%3-1)*(w-sw)*.35
         if(arcade) box(px-sw/2-.08,ground-.68,front+.06,sw+.16,.86,.2,wood,'white',true)
-        face(px-sw/2,front+.30,px+sw/2,front+.30,ground-(arcade?.61:.84),arcade?.73:.82,'sign'+sign)
+        if(!hotel)face(px-sw/2,front+.30,px+sw/2,front+.30,ground-(arcade?.61:.84),arcade?.73:.82,'sign'+sign)
         // Blade signs read along the street as well as across it.
         if(!lod && shop && seed%3!==0) {
           const x=px>0?-half+.5:half-.5
@@ -763,9 +849,16 @@ export function building({width:w,depth:d,height:h,seed,style,name,nameId,low,ba
           }
         }
       } else if (hotel||office) {
-        const x=-half+(entrance-1)*span
-        box(x,3.08,glazing,3*span,.24,1.55+recess,hotel?sandstone:charcoal,'white',true)
-        if(!lod) for(const px of [x+.3,x+3*span-.5]) box(px,0,front+.18,.2,3.08,.2,charcoal)
+        const aw=Math.min(w-.23,3*span),x=-aw/2
+        box(x,3.08,glazing,aw,.24,1.55+recess,hotel?sandstone:charcoal,'white',true)
+        if(hotel){
+          box(x-.08,3.13,front+1.51,aw+.16,.77,.18,cap,'white',true)
+          const sw=Math.min(aw-.12,6.45)
+          face(-sw/2,front+1.716,sw/2,front+1.716,3.15,.73,'sign'+sign)
+          if(!lod)for(const y of [3.09,3.9])
+            box(x-.11,y,front+1.46,aw+.22,.052,.26,'#d4ac6b','white',true)
+        }
+        if(!lod) for(const px of [x+.3,x+aw-.5]) box(px,0,front+.18,.2,3.08,.2,charcoal)
       }
     } else {
       const doorWidth=port?Math.min(6,w*.33):3.5
@@ -784,13 +877,6 @@ export function building({width:w,depth:d,height:h,seed,style,name,nameId,low,ba
       }
     }
     box(-half-.13,ground,back-.12,w+.26,.21,d+.25,cornice,'white',true)
-    if(hotel && lod===1) {
-      for(let i=0;i<floors;i++) {
-        const y=ground+i*story+.17
-        box(left,y,z,right-left,.18,1.28,trim,'white',true)
-        face(left,z+1.28,right,z+1.28,y+.18,.94,'rail')
-      }
-    }
     if(lod===0) {
       if(old || shop || art) {
         for(let i=1;i<floors;i++) box(left-.09,ground+story*i-.04,back-.09,right-left+.18,.13,z-back+.18,cornice)
@@ -800,26 +886,20 @@ export function building({width:w,depth:d,height:h,seed,style,name,nameId,low,ba
         const n=Math.round((right-left)/3.2)
         for(let i=1;i<n;i++) box(left+i*(right-left)/n-.2,ground,z,.4,h-ground+.65,.36,trim)
       }
-      if (old||shop||villa||hotel) {
+      if (old||shop||villa) {
         const bays=Math.max(1,Math.round((right-left)/3.15)), span=(right-left)/bays
-        const iron=hotel?'rail':'iron', reach=hotel?1.28:.86
+        const reach=.86
         for(let i=0;i<floors;i++) {
           const y=ground+i*story+.17
           for(let j=0;j<bays;j++) {
-            if(!hotel && (j+seed+i)%3!==0) continue
-            let x=left+span*j+.18, r=x+span-.36
-            if (stepped && !hotel && (side===1?x< -half+w*.33:r>half-w*.33)) continue
-            if(hotel) {
-              x=left+.1
-              r=right-.1
-              j=bays
-            }
+            if((j+seed+i)%3!==0) continue
+            const x=left+span*j+.18, r=x+span-.36
+            if(wing&&i<wingFloors&&(side===1?x<wingRight:r>wingLeft))continue
             box(x,y,z,r-x,.18,reach,trim,'white',true)
-            const n=hotel?bays:1
-            for(let k=0;k<n;k++) face(x+(r-x)*k/n,z+reach,x+(r-x)*(k+1)/n,z+reach,y+.18,.94,iron)
-            face(r,z+reach,r,z,y+.18,.94,iron)
-            face(x,z,x,z+reach,y+.18,.94,iron)
-            if(!hotel && (i+j+seed)%2) {
+            face(x,z+reach,r,z+reach,y+.18,.94,'iron')
+            face(r,z+reach,r,z,y+.18,.94,'iron')
+            face(x,z,x,z+reach,y+.18,.94,'iron')
+            if((i+j+seed)%2) {
               box(x+.11,y+.69,z+reach,.91,.26,.28,'#b25134')
               box(x+.08,y+.92,z+reach,.97,.23,.31,ivory,'leaves')
             }
@@ -854,14 +934,11 @@ export function building({width:w,depth:d,height:h,seed,style,name,nameId,low,ba
       box(a,h,back,.22,.54,f-back,cornice)
       box(b-.22,h,back,.22,.54,f-back,cornice)
     }
-    const rw=(b-a)*.42, rh=art?4.2:office||hotel?2.9:1.9
-    if(hotel&&seed%3===0) {
-      const width=(b-a)*.68,center=(a+b)/2
-      box(center-width/2,h,back+2,width,3.2,d*.56,tint)
-      windows(center-width/2,back+2+d*.56,center+width/2,back+2+d*.56,h+.2,2.9,1)
-      box(center-width/2-.44,h+3.2,back+1.56,width+.88,.29,d*.56+.88,cornice)
-      box(center,h+3.45,back+4,.12,5,.12,charcoal)
-    }else if (office||hotel||seed%2) {
+    if(hotel){
+      skyline(builder,{lod,design,sign,seed,left,right,back,z,h,ground,story,floors,wing,
+        wingLeft,wingRight,wingFloors,side})
+    }else if(office||seed%2) {
+      const rw=(b-a)*.42, rh=art?4.2:office?2.9:1.9
       const rx=a+(b-a)*(.12+(seed%4)*.1)
       box(rx,h,back+2,rw,rh,Math.min(4.5,f-back-2.1),tint)
       if(!lod) {
@@ -870,11 +947,11 @@ export function building({width:w,depth:d,height:h,seed,style,name,nameId,low,ba
         box(rx+rw*.6,h+rh,back+3,.085,3.15,.085,charcoal)
       }
     }
-    if(!lod && (resort||seed%4===2)) {
+    if(!lod && !hotel && seed%4===2) {
       pergola(a+.6,h,f-3.4,(b-a)*.59,2.8)
       box(a+.55,h,f-.6,(b-a)*.6,.6,.38,'#b97b55')
       box(a+.55,h+.6,f-.6,(b-a)*.6,.38,.38,ivory,'leaves')
-    } else if(!lod) for(let i=0;i<Math.min(4,(b-a)/3-1);i++) {
+    } else if(!lod&&!hotel) for(let i=0;i<Math.min(4,(b-a)/3-1);i++) {
       box(a+1+i*2,h,f-3,1.6,.91,1.35,'#b6b1a5','vent')
     }
   }
