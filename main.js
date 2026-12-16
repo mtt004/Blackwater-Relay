@@ -1,5 +1,9 @@
-import {boardingAction,deckHint,embarkFerry} from './boarding.js'
-import {cargoStart,terminals,dockStart} from './marine.js'
+import {journal} from './journal.js'
+import {discoveryAtSea,diveHint} from './diveSites.js'
+import {goOverboard,swimmingAction} from './swim.js'
+import {dockPilot} from './shipping.js'
+import {board,boardingAction,deckHint,embarkFerry} from './boarding.js'
+import {cargoStart,terminals,dockStart,stationStart,worldPoint,wheelPosition} from './marine.js'
 import {liftSite,onBridge} from './harbour.js'
 import {prepareActors} from './actorModel.js'
 import {stream} from './geometryStream.js'
@@ -49,7 +53,7 @@ function save(){
 }
 function show(next){
   screen=next
-  for(let id of ['intro','hud','menu','map','arrest'])$(id).hidden=next!==id
+  for(let id of ['intro','hud','menu','map','journal','arrest'])$(id).hidden=next!==id
   game.keys.clear()
   if(next==='map'){
     updateAtlas()
@@ -72,6 +76,8 @@ function play(){
   show('hud')
 }
 function close(){show(playing?'hud':'intro')}
+const journalKeys=journal(game,drawMap,show,play,close)
+$('openJournal').onclick=$('mapJournal').onclick=()=>game.openJournal()
 function apply(){
   const q=presets[config.preset]||presets[0]
   if(q!==view.q){
@@ -102,6 +108,23 @@ for(const id of ['adaptive','density','volume','counter']){
 }
 apply()
 for(const id of ['sky','weather'])$(id).onchange=()=>{config[id]=$(id).value;save()}
+game.turnClock=()=>{
+  const order=['Cycle','Midday','Sunset','Twilight']
+  config.sky=order[(order.indexOf(config.sky)+1)%order.length]
+  $('sky').value=config.sky
+  save()
+  return config.sky
+}
+let shutter=false
+game.capture=()=>{shutter=true}
+function snapshot(){
+  shutter=false
+  const c=document.createElement('canvas')
+  c.width=480;c.height=270
+  const src=$('city'),size=Math.min(src.width/16,src.height/9)
+  c.getContext('2d').drawImage(src,(src.width-size*16)/2,(src.height-size*9)/2,size*16,size*9,0,0,480,270)
+  game.life.savePhoto(c.toDataURL('image/jpeg',.87))
+}
 function conditions(dt){
   const clock=sim.time
   const cycle=.5+.5*Math.cos(clock*Math.PI/300)
@@ -113,15 +136,18 @@ function updateAtlas(){
   drawMap(true)
   $('mapText').textContent=sim.stars?'Travel locked during a pursuit':'Fast travel'
   $('travel').hidden=$('routes').hidden=!!sim.stars
+  const h=sim.harbour
+  $('sailing').textContent=h.dockedCount+(h.dockedCount===1?' freighter':' freighters')+' docked   ·   '+(h.nextCall<=sim.time?'Departure held':
+    'Next departure in '+Math.ceil(h.nextCall-sim.time)+' s')+'   ·   Lion Bridge '+(h.closed?'closed to traffic':'open to traffic')
   $('clearPin').hidden=!tour.target
   $('clearPin').textContent=tour.run?'Leave drive':'Clear route'
   const stats=tour.record
   $('records').textContent='Places '+stats.places.length+' / '+world.places.length+'   ·   Best slide '+meters(stats.drift)+'   ·   Pass streak '+stats.close
-  $('guide').textContent=sim.searching?'Orange shows the search area. The mint ring tracks escape. ':tour.run?'Follow the cyan line. Press T to leave the drive. ':'Click to set a route. P marks your car. '
+  $('guide').textContent=sim.searching?'Orange shows the search area. The mint ring tracks escape. ':tour.run?'Follow the cyan line. Press T to leave the drive. ':p.deck?.home?'H marks your berth. Select a road for a driving route. ':'Select a route. P car  ·  T tractor  ·  Red flag dive site  ·  Orange cutter  ·  Blue ferry. '
   for(const [i,a] of world.places.entries()){
     const b=document.createElement('button')
     b.textContent=(stats.places.includes(a.name)?'✓ ':'')+(i+1)+'  '+a.name
-    b.onclick=()=>{tour.waypoint(world.nearest(a.x,a.z).point);updateAtlas()}
+    b.onclick=()=>{game.life.route(i);updateAtlas()}
     $('guide').append(b)
   }
   for(const [i,button] of [...$('routes').children].entries()){
@@ -142,13 +168,30 @@ for(const route of tour.routes){
   }
   $('routes').append(b)
 }
+const availableShip=()=>sim.harbour.ships.find(s=>s.docked&&s.side>0)||sim.harbour.ships.find(s=>s.docked)
+const atSea=()=>sim.harbour.ships.find(s=>s.manual&&!s.docked)||
+  sim.harbour.ships.find(s=>!s.docked&&s.progress>180&&s.progress<1490)||availableShip()
+function aboard(q,point,cabin=false){
+  game.reset(point)
+  board(game,q,point,false,cabin)
+  if(cabin)game.toast('E to take the helm  ·  Move to a side door for deck access')
+}
 const spots=[world.spawn,...world.docks.map(d=>({x:d.x+2,z:d.z+19,yaw:.29})),
-  ...[5,6,7].map(index=>({drive:tour.routes[index]}))]
+  ...[5,6,7].map(index=>({drive:tour.routes[index]})),
+  {name:'Tractor yard',where:()=>game.tractorYard()},
+  {name:'Cargo quay',where:()=>cargoStart(availableShip())},
+  {name:'Ride ferry',where:()=>sim.harbour.ferry,go:()=>embarkFerry(game)},
+  {name:'Lion Bridge',where:()=>({x:liftSite.x-81,z:liftSite.z-9.39,yaw:1.64})},
+  {name:'Ferry jetty',where:()=>dockStart(terminals[0])},
+  {name:'Rescue port',where:stationStart},
+  {name:'Freighter helm',where:availableShip,go:q=>aboard(q,wheelPosition(q),true)},
+  {name:'Ride cutter',where:()=>sim.harbour.cutter,go:q=>aboard(q,worldPoint(q,4.072,4.48))},
+  {name:'At sea',where:atSea,go:q=>aboard(q,worldPoint(q,-10.41,q.depth*.283))}]
 spots.forEach((point,i)=>{
   const b=document.createElement('button')
-  b.textContent=['High street','Cala pier','Central pier','Old port','Riva pier','Saline pier','Southwark pier','Meridian pier','Port pier','Kingshaven','Alder Vale','Port Sterling'][i]
-  b.className='spot'+(point.drive?' destination':'')
-  b.onpointerenter=b.onfocus=()=>{if(!sim.stars)view.prime(point.drive?.path[8]||point)}
+  b.textContent=point.name||['High street','Cala pier','Central pier','Old port','Riva pier','Saline pier','Southwark pier','Meridian pier','Port pier','Kingshaven','Alder Vale','Port Sterling'][i]
+  b.className='spot'+(point.drive?' destination':point.where?' activity':'')
+  b.onpointerenter=b.onfocus=()=>{if(!sim.stars)view.prime(point.drive?.path[8]||point.where?.()||point)}
   b.onclick=()=>{
     if(sim.stars)return
     if(point.drive){
@@ -157,8 +200,11 @@ spots.forEach((point,i)=>{
         return
       }
     }else{
+      const dest=point.where?point.where():point
+      if(!dest){$('mapText').textContent='No clear boarding point. Try again shortly.';return}
       tour.cancel()
-      game.reset(point)
+      if(point.go)point.go(dest)
+      else game.reset(dest)
     }
     play()
   }
@@ -194,6 +240,7 @@ window.addEventListener('keydown',e=>{
   if(e.altKey||e.ctrlKey||e.metaKey)return
   const key=e.code
   if(e.repeat)return
+  if(screen==='journal'&&journalKeys(key)){e.preventDefault();return}
   if(key==='Enter'&&e.target.tagName!=='BUTTON'){
     if(screen==='intro')play()
     else if(screen==='arrest')$('restart').click()
@@ -205,12 +252,42 @@ window.addEventListener('keydown',e=>{
     else close()
     return
   }
+  if(key==='KeyJ'){screen==='journal'?close():game.openJournal();return}
   if(key==='KeyM'){screen==='map'?close():show('map');return}
   if(screen!=='hud')return
+  if(key==='KeyX'&&(p.scope||p.ride)){game.life.endView();return}
+  if(key==='KeyX'&&p.deck&&p.mode==='foot'&&!p.cabin){
+    if(!goOverboard(game))game.toast('Use a clear side rail on the main deck at low speed')
+    return
+  }
+  if(key==='KeyV'&&p.mode!=='ship'){
+    game.firstPerson=!game.firstPerson
+    if(p.vehicle)game.camYaw=p.yaw
+    game.pitch=game.firstPerson?.106:p.vehicle?.222:.18
+    return
+  }
+  if(p.mode==='ship'&&key==='KeyV'){
+    game.shipView=1-game.shipView
+    game.camYaw=p.deck.yaw+(game.shipView?0:.54)
+    game.pitch=game.shipView?.091:.411
+    return
+  }
+  if(p.mode==='ship'&&key==='KeyB'){
+    if(p.deck.pilot){p.deck.pilot=null;p.deck.manual=true;p.deck.blocked='';game.toast('Docking cancelled');return}
+    game.toast(dockPilot(world,sim.harbour,p.deck)||'Already alongside')
+    return
+  }
   if(key==='KeyT'&&tour.target){tour.cancel();game.toast('Free roam')}
   if(key==='KeyG'&&p.vehicle!==sim.starter){
     if(sim.stars)return game.toast('Lose the patrols before returning to your car')
     const car=sim.starter
+    if(car?.hydro?.stalled){
+      const home=car.home
+      if(home&&!sim.cars.some(a=>a!==car&&dist(home,a)<4.6)){
+        game.adrift.delete(car)
+        Object.assign(car,home,{hydro:null,impact:null,speed:0,spin:0,slip:0,parked:true})
+      }
+    }
     for(const offset of [1.9,-1.9,2.6,-2.6]){
       const x=car.x+Math.cos(car.yaw)*offset,z=car.z-Math.sin(car.yaw)*offset
       if(!world.blocked(x,z,.35)&&!world.obstacle(x,z,.35)&&!sim.cars.some(c=>c!==car&&dist(c,{x,z})<2)){
@@ -235,15 +312,32 @@ function hud(){
   if(sim.time-lastMap>.063||sim.time<lastMap){
     lastMap=sim.time
     drawMap(false)
-    $('name').textContent=p.deck?p.deck.name+(p.upper?'  ·  Upper deck':'  ·  Main deck'):district(p.x,p.z)
+    $('name').textContent=p.inside?p.inside.name:p.swim?(p.swim.submerged?'Diving':'Swimming')+'  ·  '+district(p.x,p.z):p.deck?p.deck.name+(p.cabin?'  ·  Wheelhouse':p.upper?'  ·  Upper deck':'  ·  Main deck'):district(p.x,p.z)
+    $('wallet').textContent=p.inside&&!p.scope&&!p.ride?game.life.record.credits+' cr   ·   J to open journal':''
     $('conditions').textContent=(game.daylight>.65?'Daylight':game.daylight>.24?'Golden hour':'Twilight')+'   /   '+(game.wetness>.32?'Rain':'Clear')
     const r=tour.run
     $('nav').textContent=r?r.route.name+'   ·   '+clockTime(r.elapsed)+'   ·   '+r.index+' / '+(r.route.gates.length-1)
-      :tour.pin?'Waypoint   ·   '+meters(tour.distance)+'   ·   T to clear':''
+      :tour.pin?tour.pinLabel+'   ·   '+meters(tour.distance)+'   ·   T to clear':''
     $('chain').textContent=tour.drift>3?'Slide  ·  '+meters(tour.drift):tour.combo?'Clean pass  × '+tour.combo:''
   }
-  $('speed').hidden=!p.vehicle
-  if(p.vehicle){
+  const helm=p.mode==='ship'
+  $('speed').hidden=!p.vehicle&&!helm&&!p.swim
+  if(p.swim){
+    $('kmh').textContent=p.swim.depth.toFixed(1)
+    $('kmh').style.color=p.swim.breath<.25?'#ff8961':''
+    $('limit').hidden=true;$('units').textContent='DEPTH  /  M'
+    $('conditions').textContent='Air   '+Math.round(p.swim.breath*100)+'%    ·    Stamina   '+Math.round(p.swim.effort*100)+'%'
+    $('chain').textContent='X   Dive     ·     Space   Rise     ·     E   Climb'
+  }else if(helm){
+    const q=p.deck
+    $('kmh').textContent=(Math.abs(q.speed)*1.94384).toFixed(1)
+    $('kmh').style.color=''
+    $('limit').hidden=true
+    $('units').textContent=q.speed<-.05?'ASTERN  /  KN':'KNOTS'
+    const heading=(360-Math.round(q.yaw*180/Math.PI)+180)%360
+    $('conditions').textContent=String((heading+360)%360).padStart(3,'0')+'°   ·   '+(q.docked?'Moored':q.pilot?'Docking':q.cast>0?'Casting off':q.brake?'Stopping':'Rudder '+Math.round(-q.rudder*35)+'°')
+    $('chain').textContent='Z / X   Thrusters     ·     Space   Stop     ·     H   Horn'
+  }else if(p.vehicle){
     const speed=Math.round(Math.abs(p.speed)*3.6)
     $('kmh').textContent=speed
     $('kmh').style.color=p.mode==='car'&&speed>p.limit+4?'#ff8961':''
@@ -259,12 +353,12 @@ function hud(){
   }
   const target=game.candidate()
   const nearLand=world.shore(p.x,p.z)>-5||world.pier(p.x,p.z,5)
-  const boarding=boardingAction(game)
-  const action=boarding?boarding.title:p.deck?'':p.vehicle?(Math.abs(p.speed)<2.3?(p.mode==='boat'?(nearLand?'Step ashore':''):p.vehicle.kind==='tractor'?'Dismount tractor':onBridge(p,3.04)?'Clear span to park':'Exit vehicle'):''):
+  const boarding=p.swim?discoveryAtSea(game)||swimmingAction(game):game.life.action()||boardingAction(game)
+  const action=boarding?boarding.title:p.deck?'':p.vehicle?(Math.abs(p.speed)<2.3?(p.mode==='boat'?(nearLand?'Step ashore':'Swim'):p.vehicle.kind==='tractor'?'Dismount tractor':p.vehicle.hydro?.depth>.69?'Escape vehicle':onBridge(p,3.04)?'Clear span to park':'Exit vehicle'):''):
     target?(target.kind==='boat'?'Board motorboat':target.kind==='tractor'?'Drive tractor':target===sim.starter?'Enter your car':target.owned?'Enter car':'Steal vehicle'):''
-  const hint=action?'<kbd>E</kbd> '+action:''
+  const hint=p.swim&&!action?(p.swim.submerged?'<kbd>Space</kbd> Surface':'<kbd>X</kbd> Dive   &nbsp; <kbd>Shift</kbd> Swim faster'):helm?'<kbd>E</kbd> Leave helm   &nbsp; <kbd>V</kbd> View   &nbsp; <kbd>B</kbd> Dock':action?'<kbd>E</kbd> '+action:''
   if($('hint').dataset.current!==hint){$('hint').innerHTML=hint;$('hint').dataset.current=hint}
-  $('msg').textContent=sim.warning||game.message||sim.harbour.info(p)||(!action&&deckHint(game)||'')
+  $('msg').textContent=sim.warning||game.message||(p.vehicle?.hydro?.stalled?'Engine flooded   ·   E to escape':'')||(helm&&p.deck.blocked)||sim.harbour.info(p)||diveHint(game)||game.life.hint()||(helm&&p.deck.docked?(p.deck.side<0?'Hold S to reverse out':'Hold W to leave the berth'):'')||(!action&&deckHint(game)||'')
 }
 function measure(dt){
   if(config.adaptive&&view.frame>10)view.adapt(dt)
@@ -289,6 +383,7 @@ function loop(now){
       acc-=1/60
     }
     view.draw(dt,screen==='intro')
+    if(shutter)snapshot()
     if(screen==='hud'){
       hud()
       sound.update(game,dt,config.volume*.01)

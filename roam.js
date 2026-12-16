@@ -94,27 +94,40 @@ export function directions(world,start,end){
 export class Roam{
   constructor(game,storage){
     this.game=game
-    this.storage=storage
+    this.storage=storage;this.unsaved=!storage
     this.routes=itineraries(game.world)
     this.record={best:{},places:[],drift:0,close:0}
     try{Object.assign(this.record,JSON.parse(storage?.getItem('lucente-roam-v2')))}catch{}
+    game.life?.load(this)
     this.cancel()
   }
   save(){
-    try{this.storage?.setItem('lucente-roam-v2',JSON.stringify(this.record))}catch{}
+    try{
+      this.storage?.setItem('lucente-roam-v2',JSON.stringify(this.record))
+      this.unsaved=!this.storage
+    }catch{this.unsaved=true}
   }
   cancel(){
-    this.run=null;this.pin=null;this.line=[];this.ghost=null;this.target=null
+    this.run=null;this.pin=null;this.pinKind='';this.pinLabel='';this.line=[];this.ghost=null;this.target=null
     this.drift=0;this.combo=0;this.passed=new WeakSet();this.lastScan=-1
   }
-  waypoint(pos){
+  waypoint(pos,kind='location',label='Waypoint'){
     this.cancel()
     this.pin=pos
+    this.pinKind=kind
+    this.pinLabel=label
     this.navigate()
   }
   navigate(){
     const {world,p}=this.game
-    this.line=p.mode==='boat'?[{...p},this.pin]:directions(world,{x:p.x,z:p.z},this.pin)
+    const start=p.inside?.entry||{x:p.x,z:p.z}
+    const direct=p.swim||p.deck||p.mode==='boat'||dist(start,this.pin)<38
+    if(direct)this.line=[start,this.pin]
+    else if(this.pinKind==='dive'){
+      const dock=world.docks[this.pin.dock]
+      this.line=directions(world,start,{x:dock.x,z:dock.z-19})
+      this.line.push(dock,this.pin)
+    }else this.line=directions(world,start,this.pin)
     this.distance=0
     for(let i=1;i<this.line.length;i++)this.distance+=dist(this.line[i-1],this.line[i])
     this.target=this.pin
@@ -137,7 +150,8 @@ export class Roam{
     }
     if(!spot)return false
     g.reset(spot)
-    Object.assign(car,spot,{parked:true,impact:null,damage:0,hit:0,steer:0,speed:0,slip:0,spin:0})
+    g.adrift?.delete(car)
+    Object.assign(car,spot,{parked:true,hydro:null,impact:null,damage:0,hit:0,steer:0,speed:0,slip:0,spin:0})
     g.use()
     if(p.vehicle!==car)return false
     p.autoHold=true
@@ -163,7 +177,11 @@ export class Roam{
         }
       }
       if(this.pin){
-        if(dist(p,this.pin)<14){this.cancel();g.toast('Destination reached')}
+        const reach=this.pinKind==='venue'?3.95:this.pinKind==='dive'?5:this.pinKind==='tractor'?4.3:14
+        if(!p.inside&&dist(p,this.pin)<reach){
+          const notice=this.pinKind==='venue'?'Entrance   ·   E to step inside':this.pinKind==='dive'?'Dive marker   ·   X to dive':'Destination reached'
+          this.cancel();g.toast(notice)
+        }
         else this.navigate()
       }
     }
@@ -207,7 +225,9 @@ export class Roam{
     if(++r.index>=r.route.gates.length){
       const best=!r.prev||r.elapsed<r.prev.time
       if(best){this.record.best[r.route.name]={time:r.elapsed,samples:r.samples};this.save()}
-      g.toast((best?'New best':'Finish')+'   ·   '+r.route.name+'   '+clockTime(r.elapsed),7)
+      const finish=(best?'New best':'Finish')+'   ·   '+r.route.name+'   '+clockTime(r.elapsed)
+      if(best&&g.life)g.life.earn(r.prev?14:33,finish)
+      else g.toast(finish,7)
       this.cancel()
     }else{
       this.target=r.route.gates[r.index]

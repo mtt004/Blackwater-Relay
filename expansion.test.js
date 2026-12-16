@@ -117,13 +117,13 @@ test('Free travel keeps the owned car clear of crossings, holds on slopes and re
   }
 })
 
-test('Static wave shading follows ship hulls and bridge piers even with the compact field',()=>{
+test('Only fixed piers occlude the compact coast field when ships leave',()=>{
   const texture=coastline(w).map
   const {data,width}=texture.image
   const second=coastline(w,data).map
   assert.equal(second.image.data,data)
   const shadow=(x,z)=>data[(Math.round((z+2208)/4)*width+Math.round((x+1620)/4))*4+1]
-  for(const s of w.ships)assert.ok(shadow(s.x,s.z)>160)
+  for(const s of w.ships)assert.equal(shadow(s.x,s.z),0)
   for(const b of bridges){
     assert.ok(shadow(b.x+b.pylon,b.z)>160)
     assert.equal(shadow(b.x,b.z),0)

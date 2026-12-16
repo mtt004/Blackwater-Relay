@@ -3,6 +3,9 @@
 import {riverX,halfChannel,quayDeck} from './east.js'
 const {sin,cos,abs,min,max,hypot,floor,PI}=Math
 export const cargoHull=[[-1,.58],[-.974,.91],[-.84,1],[.595,1],[.757,.926],[.886,.703],[.978,.264],[1,.034]]
+export const cutterHull=[[-1,.866],[-.864,1],[.379,1],[.617,.918],[.812,.682],[.954,.298],[1,.079]]
+export const cutterDeck=3.558
+export const cutterRise=t=>cutterDeck+max(0,t-.38)**2*2.85
 export const ferryHull=[[-1,.485],[-.952,.763],[-.827,.957],[-.704,1],[.704,1],[.827,.957],[.952,.763],[1,.485]]
 export const cargoRise=t=>7.37+max(0,t-.64)**2*18.1
 export const wheelhouseHeight=q=>q.design<2?20.44:14.71
@@ -16,6 +19,11 @@ const terminal=(name,x,z)=>{
 }
 export const terminals=[terminal('Southwark Steps',2645,-28),terminal('Exchange Landing',2564,-413)]
 
+const stationZ=-737,stationX=riverX(stationZ)+halfChannel(stationZ)+3.81
+export const station={name:'Alder Rescue Station',z:stationZ,shore:stationX,y:quayDeck(stationX,stationZ),
+  edge:2665.87,berth:{x:2649,z:stationZ,yaw:0}}
+export const stationStart=()=>({x:station.edge+2.97,z:station.z,yaw:-PI/2})
+
 export function localPoint(q,p){
   const dx=p.x-q.x,dz=p.z-q.z
   return {u:dx*q.c-dz*q.s,v:dx*q.s+dz*q.c}
@@ -24,13 +32,14 @@ export function worldPoint(q,u,v,yaw=0){
   return {x:q.x+u*q.c+v*q.s,z:q.z-u*q.s+v*q.c,yaw:q.yaw+yaw}
 }
 export function hullSize(q,v){
-  const t=v*2/q.depth,outline=q.ferry?ferryHull:cargoHull
+  const t=v*2/q.depth,outline=q.cutter?cutterHull:q.ferry?ferryHull:cargoHull
   if(abs(t)>1)return {beam:0,deck:0}
   for(let i=1;i<outline.length;i++){
     const [b,y]=outline[i]
     if(t>b)continue
     const [a,x]=outline[i-1],f=(t-a)/(b-a)
-    return {beam:(x+(y-x)*f)*q.width*.5,deck:q.ferry?ferryDeck:cargoRise(a)*(1-f)+cargoRise(b)*f}
+    const rise=q.cutter?cutterRise:cargoRise
+    return {beam:(x+(y-x)*f)*q.width*.5,deck:q.ferry?ferryDeck:rise(a)*(1-f)+rise(b)*f}
   }
 }
 export function nearHull(q,x,z,r=0){
@@ -40,29 +49,50 @@ export function nearHull(q,x,z,r=0){
 }
 export function cargoStart(q){return worldPoint(q,rampEnd+2.12,q.gangway,-PI/2)}
 export function dockAt(x,z,r=0){
-  if(x<2500-r||x>2650+r)return
+  if(x<2500-r||x>2700+r)return
+  if(x>=station.edge-r&&x<=station.shore+r&&abs(z-station.z)<(x<station.edge+14?6.35:2.44)+r)return station
   return terminals.find(d=>x>=d.shore-r&&x<=d.edge+r&&abs(z-d.z)<(x>d.edge-18?5.89:2.36)+r)
 }
 export function landingY(d,x){
+  if(d===station)return d.y+(cutterDeck-d.y)*min(1,max(0,(d.shore-x)/(d.shore-d.edge-14)))
   return d.y+(ferryDeck-d.y)*min(1,max(0,(x-d.shore)/(d.edge-d.shore-18)))
 }
 export function dockStart(d){return {x:d.edge-3,z:d.z,yaw:PI/2}}
 export function onGangway(q,u,v,r=0){
-  return !q.ferry&&abs(v-q.gangway)<=rampWidth-r&&u>=rampTop-.5&&u<=rampEnd+.22
+  return q.cargo&&q.docked&&abs(v-q.gangway)<=rampWidth-r&&u>=rampTop-.5&&u<=rampEnd+.22
 }
 export function cargoAccess(ships,x,z){
   if(x<3400||x>3980||z<37||z>87)return
   for(const q of ships){
+    if(!q.docked)continue
     const {u,v}=localPoint(q,{x,z})
     if(u>rampEnd-.66&&onGangway(q,u,v,.32))return q
   }
 }
+// Walkable pilot house and location of its console on the ship.
+export function cabinPlan(q){
+  if(q.cutter)return {width:7.12,length:8.8,z:1.45,y:6.086,head:3.214}
+  const H=wheelhouseHeight(q)
+  return {width:22.41,length:15.1,z:-q.depth*.345+2,y:H+7.206,head:3.484}
+}
+export function wheelPosition(q){
+  const r=cabinPlan(q)
+  return worldPoint(q,0,r.z+r.length*.5-2.956,0)
+}
+export function inCabin(q,u,v,r=.38){
+  const plan=cabinPlan(q),x=abs(u),z=v-plan.z
+  return x<plan.width*.5-r&&abs(z)<plan.length*.5-r&&
+    !(x<min(4.8,plan.width*.36)+r&&z>plan.length*.5-2.07-r)
+}
 export function deckY(q,p,upper=false){
   const {u,v}=localPoint(q,p)
-  if(q.ferry)return (upper?ferryUpper:ferryDeck)+q.heave
-  if(upper)return wheelhouseHeight(q)+11.03
-  if(onGangway(q,u,v))return rampHeight(u)
-  return hullSize(q,v).deck
+  const dy=(q.heave||0)+u*(q.roll||0)-v*(q.pitch||0)
+  if(p.cabin)return cabinPlan(q).y+dy
+  if(q.cutter)return hullSize(q,v).deck+dy
+  if(q.ferry)return (upper?ferryUpper:ferryDeck)+dy
+  if(upper)return wheelhouseHeight(q)+11.03+dy
+  if(onGangway(q,u,v))return rampHeight(u)+dy
+  return hullSize(q,v).deck+dy
 }
 
 // Return true inside a deck fitting, including the wheelhouse stairwell.
@@ -70,6 +100,7 @@ export function deckY(q,p,upper=false){
 // can swing over open water without intersecting stacked cargo.
 export function fittings(q,u,v,upper,r=.33){
   const x=abs(u),z=abs(v)
+  if(q.cutter)return x<3.24+r&&z<6.33+r||x<2.19+r&&abs(v+13.28)<4.91+r||x<1.31+r&&abs(v-14.7)<2.08+r
   if(q.ferry){
     if(upper)return x<3.93+r&&z<8.72+r||x<1.44+r&&abs(z-11.8)<1.08+r
     return x<4.96+r&&z<14.2+r||
@@ -95,16 +126,19 @@ export function deckFree(q,p,upper=false){
 }
 export const onStairs=(q,u,v,upper)=>{
   const x=abs(u)
+  if(q.cutter)return abs(v-4.48)<1.925&&x>3.38
   if(q.ferry)return abs(v)<2.35&&abs(x-(upper?4.83:5.78))<1.72
   return abs(v+q.depth*.345-6.42)<2.36&&x>8.42
 }
 export function stairExit(q,s,upper){
+  if(q.cutter)return worldPoint(q,s*4.16,4.48)
   return q.ferry?worldPoint(q,s*(upper?4.94:5.97),0,q.dir<0?PI:0):
     worldPoint(q,s*(upper?9.95:10.28),-q.depth*.345+6.42,0)
 }
 export function boardFromBoat(ships,p){
   if(abs(p.speed)>2.3)return
   for(const q of ships){
+    if(abs(q.speed)>2.35)continue
     const {u,v}=localPoint(q,p)
     if(u> -q.width*.5||u< -q.width*.5-6.65||abs(v)>q.depth*.35)continue
     return {q,v}

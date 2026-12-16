@@ -137,6 +137,18 @@ export function streets(scene,w){
       stream.request(tile.id,{tile:tile.key},priority+d)
     updateTerrain.prime(p,range,priority)
   }
+  update.leaf=(bridge,leaf)=>{
+    const road=w.roads.find(r=>r.bridge===bridge)
+    const work=build({roads:[road],leaf})
+    let batch
+    do batch=work.next();while(!batch.done)
+    return batch.value.map(([i,geo])=>{
+      const mesh=new T.Mesh(geo,materials[i])
+      mesh.layers.set(1)
+      mesh.receiveShadow=true
+      return mesh
+    })
+  }
   update.reflect=reflect
   return update
 }

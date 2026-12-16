@@ -1,4 +1,9 @@
-import {fittings,localPoint,deckY,dockAt} from './marine.js'
+import {swimFloor} from './diveSites.js'
+import {interiors} from './interiors.js'
+import {roomClear} from './venues.js'
+import {marineLife} from './reef.js'
+import {swimGear} from './reef.js'
+import {fittings,localPoint,inCabin,cabinPlan} from './marine.js'
 import {FrameBudget,scaledPreset} from './frameBudget.js'
 import {stream} from './geometryStream.js'
 import {reflectable} from './reflection.js'
@@ -143,6 +148,7 @@ function actors(scene,game){
   return (camera,q,dt)=>{
     frustum.setFromProjectionMatrix(view.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
     const {sim,p}=game,t=sim.time
+    game.pilotModel=null
     effects.begin(game)
     prints.begin(game)
     crowd.begin()
@@ -196,12 +202,12 @@ function actors(scene,game){
       }else for(const model of entry)if(model)model.visible=false
     }
     for(let a of live){
-      if(a===p&&p.vehicle)continue
+      if(a===p&&(p.vehicle||game.hideAvatar))continue
       const d=Math.hypot(a.x-camera.position.x,a.z-camera.position.z)
       const boat=a.kind==='boat',tractor=a.kind==='tractor',car=tractor||a.kind==='car'||a.kind==='police'
       if(d>(boat?q.range:car?min(q.range,224):min(q.range*.7,149)))continue
       const jump=a===p?game.jump:0
-      let y=boat?0:a===p&&p.deck?p.y:floorAt(game.world,a.x,a.z).y+jump
+      let y=boat?0:a===p&&(p.deck||p.swim||p.inside)?p.y:floorAt(game.world,a.x,a.z).y+jump
       sphere.center.set(a.x,y+1,a.z);sphere.radius=boat?4:car?3:1.55
       if(d>19&&!frustum.intersectsSphere(sphere))continue
       const entry=pool.get(a)||[]
@@ -229,14 +235,15 @@ function actors(scene,game){
       model.visible=true
       let pitch=0,roll=0
       const s=sin(a.yaw),c=cos(a.yaw)
-      if(car&&!lod){
+      if(a.hydro){y=a.hydro.y;pitch=a.hydro.pitch;roll=a.hydro.roll}
+      else if(car&&!lod){
         const alignment=fitCar(model,a,game.world)
         pitch=alignment.pitch;roll=alignment.roll;y=alignment.y
       }else if(car){
         pitch=-Math.atan((height(a.x+s*1.35,a.z+c*1.35)-height(a.x-s*1.35,a.z-c*1.35))/2.7)
         roll=Math.atan((height(a.x+c,a.z-s)-height(a.x-c,a.z+s))/2)
       }
-      if(boat){
+      if(boat&&(!a.hydro||!a.occupied)){
         const wave=(dx,dz)=>waveHeight(a.x+dx,a.z+dz,t,game.wetness)
         y=.035+wave(0,0)*.88
         pitch=(wave(-s*1.5,-c*1.5)-wave(s*1.5,c*1.5))/3-min(.112,abs(a.speed)*.008)
@@ -272,11 +279,20 @@ function actors(scene,game){
         }
       }
       if(!lod)animateActor(model,dt,t,a.speed,a.steer,a.siren,a.braking,a===p.vehicle?'player':a.occupied,a===p?game.jump:0,a)
-      if(!boat&&d<86){
+      if(a===p&&!lod)swimGear(model,p.swim)
+      if((a===p||boat||a.hydro)&&!model.submersible){
+        model.traverse(o=>o.layers.enable(6))
+        model.submersible=true
+      }
+      if(a===p.vehicle){
+        game.pilotModel=model
+        if(model.pilot)model.pilot.rig.head.scale.setScalar(game.firstPerson?.001:1)
+      }
+      if(!boat&&d<86&&!(a===p&&p.swim)){
         dummy.rotation.set(pitch,a.yaw,roll,'YXZ')
         if(car){
           contact(a.x,y+.043,a.z,tractor?4.21:3.26,tractor?7.02:6.26)
-          if(!lod&&d<27)for(const tire of model.contact){
+          if(!lod&&d<27&&!a.hydro)for(const tire of model.contact){
             contact(tire.x,tire.y+.044,tire.z,tractor?1.36:.64,tractor?1.56:.98)
           }
         }else{
@@ -317,8 +333,10 @@ export class View{
     this.buildings=architecture(scene,game.world)
     this.actors=actors(scene,game)
     this.landmarks=landmarks(scene,game.world)
-    this.districts=districts(scene,game.world)
+    this.districts=districts(scene,game.world,this.updateStreets)
     this.guidance=guidance(scene,game)
+    this.marineLife=marineLife(scene,game)
+    this.interiors=interiors(scene,game)
     this.frame=0
     this.zoom=1
     this.scale=1
@@ -372,9 +390,75 @@ export class View{
   draw(dt,intro=false){
     const {camera,scene,renderer,renderQ:q,game}=this,{p,world:w}=game
     const t=game.sim.time
+    game.hideAvatar=false
     if(intro){
       camera.position.set(25+sin(t*.04)*4,7.8+cos(t*.06)*.9,344)
       camera.lookAt(22,4,225)
+    }else if(p.mode==='ship'){
+      const ship=p.deck,yaw=game.camYaw+(game.keys.has('KeyC')?PI:0)
+      const x=sin(yaw),z=cos(yaw)
+      game.hideAvatar=true
+      if(game.shipView){
+        camera.position.set(p.x,p.y+1.624,p.z)
+        const heel=(ship.pitch||0)*cos(yaw-ship.yaw)-(ship.roll||0)*sin(yaw-ship.yaw)
+        camera.lookAt(p.x+x,p.y+1.624-Math.tan(clamp(game.pitch+heel,-.91,.82)),p.z+z)
+        camera.rotateZ(-.84*((ship.roll||0)*cos(yaw-ship.yaw)+(ship.pitch||0)*sin(yaw-ship.yaw)))
+      }else{
+        const angle=clamp(game.pitch,.206,1.24)
+        const arm=(ship.depth*.825+33)*this.zoom
+        const target=ship.cutter?3.7:13.3
+        const d=arm*cos(angle)
+        camera.position.set(ship.x-x*d,target+arm*sin(angle),ship.z-z*d)
+        camera.lookAt(ship.x,target,ship.z)
+      }
+    }else if(p.ride||p.scope){
+      game.hideAvatar=true
+      const yaw=game.camYaw+(game.keys.has('KeyC')?PI:0)
+      if(p.ride)camera.position.set(p.x,p.y+1.186,p.z)
+      else{
+        const a=p.inside
+        camera.position.set(a.x+(a.depth*.5+.51)*a.s,a.y+(a.id===1?8.94:2.3),a.z+(a.depth*.5+.51)*a.c)
+      }
+      camera.lookAt(camera.position.x+sin(yaw),camera.position.y-Math.tan(game.pitch),camera.position.z+cos(yaw))
+    }else if(p.swim){
+      const a=p.swim,first=game.firstPerson
+      const yaw=game.camYaw+(game.keys.has('KeyC')?PI:0),x=sin(yaw),z=cos(yaw)
+      const pitch=clamp(game.pitch,-1.08,.92)
+      const distance=first?0:(a.submerged?3.28:4.15)*this.zoom
+      game.hideAvatar=first
+      let cx=p.x-x*distance*cos(pitch),cz=p.z-z*distance*cos(pitch)
+      let y=a.head+.36+distance*sin(pitch)
+      if(a.submerged){
+        const diving=clamp(-a.vertical/2.17,0,1)
+        const offset=first?0:.472
+        cx+=z*offset;cz-=x*offset
+        y+=first?-.266:.554*diving
+        const dx=cx-p.x,dz=cz-p.z
+        if(!first)for(let j=1;j<=10;j++){
+          const f=.1*j,h=swimFloor(p.x+dx*f,p.z+dz*f,true)+.31
+          const required=a.head+(h-a.head)/f
+          if(required<Math.min(a.head+3.06,a.surface-.26))y=Math.max(y,required)
+          else if(h>Math.min(a.head+(y-a.head)*f+.26,a.surface-.26)){
+            cx=p.x+(j-1)*.1*dx;cz=p.z+(j-1)*.1*dz
+            game.hideAvatar=Math.hypot(cx-p.x,cz-p.z)<2.29
+            if(game.hideAvatar){cx=p.x;cz=p.z;y=a.head+.061}
+            break
+          }
+        }
+        y=clamp(y,swimFloor(cx,cz)+.32,a.surface-.209)
+      }else y=max(y,a.surface+(first?.35:1.18)+(first?0:.54*this.zoom))
+      camera.position.set(cx,y,cz)
+      const vertical=first?y-Math.tan(pitch)*1.6:a.head-.234-1.89*Math.tan(pitch)+(a.submerged?Math.min(.1,a.vertical*.38):0)
+      camera.lookAt(p.x+x*1.6,vertical,p.z+z*1.6)
+    }else if(game.firstPerson){
+      const yaw=game.camYaw+(game.keys.has('KeyC')?PI:0)
+      game.hideAvatar=true
+      const pace=abs(p.speed)
+      if(!p.vehicle)this.stride=((this.stride||0)+dt*pace*(pace<3?4.3:2.61))%(2*PI)
+      const bob=p.vehicle?0:.026*sin((this.stride||0)*2)*min(1,pace*.5)
+      const y=p.y+(p.vehicle?.kind==='tractor'?2.7:p.mode==='car'?1.245:1.625)+bob
+      camera.position.set(p.x,y,p.z)
+      camera.lookAt(p.x+sin(yaw),y-Math.tan(game.pitch),p.z+cos(yaw))
     }else{
       const car=p.mode==='car',boat=p.mode==='boat',tractor=p.vehicle?.kind==='tractor'
       const yaw=game.camYaw+(game.keys.has('KeyC')?PI:0)
@@ -382,20 +466,27 @@ export class View{
       const grade=car?(height(p.x+sx*5,p.z+cz*5)-height(p.x-sx*5,p.z-cz*5))/10:0
       this.slope=T.MathUtils.damp(this.slope||0,grade,7,dt)
       const pitch=game.pitch-this.slope*.85
-      let range=(boat?10.8:tractor?9.84:car?7.45:4.13)*this.zoom+abs(p.speed)*.044
+      let range=(boat?10.8:tractor?9.84:car?7.45:p.cabin?2.72:4.13)*this.zoom+abs(p.speed)*.044
       const side=p.vehicle||p.deck?0:.43
       const x=p.x-cz*side,z=p.z+sx*side,y=p.y+(tractor?2.45:p.vehicle?1.33:1.42)-game.jump*.56
       for(let r=.5;r<=range;r+=.22){
         const a=x-sx*r*cos(pitch),b=z-cz*r*cos(pitch)
-        if(p.deck){
+        if(p.inside){
+          if(!roomClear(p.inside,a,b,.217)){range=max(.22,r-.286);break}
+        }else if(p.deck){
           const {u,v}=localPoint(p.deck,{x:a,z:b})
-          if(fittings(p.deck,u,v,p.upper,.173)){range=max(.48,r-.23);break}
+          if(p.cabin?!inCabin(p.deck,u,v,.2):fittings(p.deck,u,v,p.upper,.173)){range=max(.48,r-.23);break}
         }else if((!boat||w.shore(a,b)>0)&&w.solid(a,b,.3)){range=r-.23;break}
       }
       camera.position.set(x-sx*range*cos(pitch),y+sin(pitch)*range+game.shake*sin(124*t),z-cz*range*cos(pitch))
-      const ground=p.deck?p.y-game.jump:boat&&w.shore(camera.position.x,camera.position.z)<0?0:w.height(camera.position.x,camera.position.z)
+      if(p.cabin)camera.position.y=min(camera.position.y,p.y-game.jump+cabinPlan(p.deck).head-.683)
+      if((p.deck||p.inside)&&range<1.34){
+        game.hideAvatar=true
+        camera.position.set(x,p.y+1.589,z)
+      }
+      const ground=p.deck||p.inside?p.y-game.jump:boat&&w.shore(camera.position.x,camera.position.z)<0?0:w.height(camera.position.x,camera.position.z)
       camera.position.y=max(camera.position.y,ground+.55,.7)
-      if(!p.vehicle&&!p.deck)for(const vehicle of game.sim.cars){
+      if(!p.vehicle&&!p.deck&&!p.inside)for(const vehicle of game.sim.cars){
         const dx=x-vehicle.x,dz=z-vehicle.z
         const back=dx*sx+dz*cz
         if(back<=0||back>range+2)continue
@@ -405,15 +496,39 @@ export class View{
       const up=max(0,-pitch-.122)
       camera.lookAt(x+sx*1.7,y-.13+(range*cos(pitch)+1.7)*Math.tan(up),z+cz*1.7)
     }
-    const fov=T.MathUtils.damp(camera.fov,61+(intro?0:min(10,abs(p.speed)*.29)),4,dt)
+    const fov=T.MathUtils.damp(camera.fov,p.scope?clamp(37*this.zoom,14,68):(game.firstPerson&&!intro&&p.mode!=='ship'?71:61)+(intro?0:min(10,abs(p.speed)*.29)),4,dt)
     if(abs(camera.fov-fov)>.001){camera.fov=fov;camera.updateProjectionMatrix()}
     camera.updateMatrixWorld()
     const focus=intro?camera.position:p
+    this.interiors(focus,t,game)
+    if(p.swim?.submerged&&!intro){
+      this.actors(camera,q,dt)
+      renderer.info.reset()
+      this.light(focus,q,t,this.frame,game,camera)
+      this.marineLife(focus,t,renderer,camera,q)
+      this.frame++
+      return
+    }
+    this.marineLife(focus,t,renderer,camera,q)
     this.buildings(focus,q,this.frame<2||intro!==this.intro)
     this.intro=intro
     this.updateStreets(focus,q.range,game.wetness,game.daylight)
     this.updateProps(focus,camera,q.range,game.daylight)
     this.actors(camera,q,dt)
+    if(game.firstPerson&&p.vehicle&&game.pilotModel&&!intro){
+      const model=game.pilotModel
+      const hub=(model.rig.steering||model.rig.helm).rest
+      const tractor=p.vehicle.kind==='tractor',boat=p.mode==='boat'
+      const rise=tractor?.346:boat?.381:hub.y<.9?.215:.267
+      camera.position.set(hub.x,hub.y+rise,hub.z-(boat?.442:.476))
+      camera.position.applyQuaternion(model.quaternion).add(model.position)
+      const yaw=game.camYaw+(game.keys.has('KeyC')?PI:0)
+      const angle=yaw-p.yaw
+      const vertical=game.pitch+model.rotation.x*cos(angle)-model.rotation.z*sin(angle)
+      camera.lookAt(camera.position.x+sin(yaw),camera.position.y-Math.tan(vertical),camera.position.z+cos(yaw))
+      camera.rotateZ(-.59*model.rotation.z*cos(angle))
+      camera.updateMatrixWorld()
+    }
     this.landmarks(focus,q,t,game)
     this.districts(focus,q,t,game)
     this.guidance(focus)

@@ -105,7 +105,7 @@ function buildLanes(world) {
 export class Simulation {
   constructor(world) {
     this.world = world
-    this.harbour = new Harbour()
+    this.harbour = new Harbour(world)
     Object.assign(this, buildLanes(world))
     this.time = this.tick = 0
     this.rng = 17841
@@ -120,7 +120,7 @@ export class Simulation {
     this.nearby(world.spawn)
     this.populate(world.spawn, 1, 180)
     this.starter = this.cars.find(c => c.parked)
-    if (this.starter) this.starter.owned = true
+    if (this.starter){const {x,z,yaw}=this.starter;this.starter.owned=true;this.starter.home={x,z,yaw}}
     this.tractors = (world.tractors || []).map(pose => ({...pose, kind: 'tractor',
       owned: true, parked: true, occupied: false, speed: 0, steer: 0, side: 0}))
     this.cars.push(...this.tractors)
@@ -358,6 +358,7 @@ export class Simulation {
   }
 
   visible(a, b) {
+    if(b.swim?.submerged||b.inside)return false
     if(b.deck&&abs(b.y-this.world.height(a.x,a.z))>3)return false
     const w = this.world
     const count = Math.ceil(sqrt(d2(a, b)) / 2)

@@ -1,3 +1,4 @@
+import {terminals,station} from './marine.js'
 import {bridgeY,riverX,halfChannel,crossing,quayDeck} from './east.js'
 import {height} from './world.js'
 const {sin,cos,PI,min,max,ceil,abs}=Math
@@ -18,7 +19,7 @@ export function embankment(m,b,lod){
       const crossingHere=crossing(a[0],(u+v)*.5,1.89)
       m.quad([a[0],-3.1,A],[c[0],-3.1,B],c,a,0x837969,21,1,2)
       m.quad(a,c,point(B,8),point(A,8),0xb3ac9f,21,1,2)
-      if(crossingHere)continue
+      if(crossingHere||side<0&&terminals.some(t=>abs(t.z-(u+v)*.5)<3.87)||side>0&&abs(station.z-(u+v)*.5)<3.94)continue
       m.beam(a,c,.27,ivory)
       m.beam(point(A,0,1.06),point(B,0,1.06),.075,black,-2)
       m.beam(point(A,0,.75),point(B,0,.75),.06,black,-2)
@@ -39,18 +40,17 @@ export function embankment(m,b,lod){
   }
 }
 
-export function bridge(m,b,lod){
-  const victorian=b.name==='Lion Bridge',S=b.deck,P=b.pylon
+export function bridgeFloor(m,b,lod,from,to,count,moving=false){
+  const victorian=b.lift
   const metal=victorian?green:iron,rail=victorian?trim:paint
   const Y=x=>bridgeY(b,b.x+x)
   const W=b.width/2+5.13
-  const count=lod<2?64:32
   function panel(a,u,z,lo,hi,color,mode=-2){
     const x=z>0?a:u,r=z>0?u:a
     m.quad([x,Y(x)+lo,z],[r,Y(r)+lo,z],[r,Y(r)+hi,z],[x,Y(x)+hi,z],color,mode)
   }
   for(let i=0;i<count;i++){
-    const a=S*(i*2/count-1),u=a+S*2/count
+    const a=from+(to-from)*i/count,u=from+(to-from)*(i+1)/count
     const l=Y(a)-1.56,r=Y(u)-1.56
     m.quad([a,l,-W],[u,r,-W],[u,r,W],[a,l,W],black)
     m.quad([a,l+1.43,W],[u,r+1.43,W],[u,r+1.43,-W],[a,l+1.43,-W],iron)
@@ -72,7 +72,7 @@ export function bridge(m,b,lod){
           const k=a+(u-a)*j/5
           bar(k,k,.03,1.19,z,.037,metal)
         }
-        if(i%4===0){
+        if(!moving&&i%4===0&&(!b.lift||abs(abs(a)-b.gate)>5)){
           bar(a,a,1.04,4.92,z,.112,black)
           m.box(a,Y(a)+4.46,z,.49,.74,.49,ivory,-4)
           m.box(a,Y(a)+5.18,z,.67,.15,.67,metal)
@@ -81,6 +81,16 @@ export function bridge(m,b,lod){
       }
     }
   }
+}
+
+export function bridge(m,b,lod){
+  const victorian=b.name==='Lion Bridge',S=b.deck,P=b.pylon
+  const metal=victorian?green:iron,rail=victorian?trim:paint
+  const Y=x=>bridgeY(b,b.x+x)
+  if(b.lift){
+    for(const [lo,hi] of [[-S,-b.hinge],[b.hinge,S]])
+      bridgeFloor(m,b,lod,lo,hi,lod<2?24:12)
+  }else bridgeFloor(m,b,lod,-S,S,lod<2?64:32)
   for(const k of [-1,1]){
     const x=P*k,y=Y(x),Z=b.foot
     // The streamlined cutwater protects the piers on the tidal reach.
@@ -95,9 +105,9 @@ export function bridge(m,b,lod){
       for(const s of [-1,1]){
         const z=s*Z
         m.box(x,y-1.56,z,8.5,1.62,5.74,stone)
-        m.box(x,y+4.7,z,8.5,25.74,5.74,stone,-1,true)
+        m.box(x,y+4.7,z,8.5,35.27,5.74,stone,-1,true)
         for(const t of [-1,1])m.box(x,y,z+t*2.42,8.47,4.72,.85,stone)
-        for(let j=0;j<3;j++){
+        for(let j=0;j<4;j++){
           const h=y+j*9.53,walk=j===0?4.7:0
           for(const side of [-1,1]){
             m.wall(x-4.28*side,z+side*2.89,x+4.28*side,z+side*2.89,h,9.55,stone,4,3,2)
@@ -108,13 +118,13 @@ export function bridge(m,b,lod){
             m.box(x+a*4.12,h,z+c*2.8,.73,9.67,.73,ivory)
           }
         }
-        m.box(x,y+30,z,10.06,1.28,6.84,trim)
-        m.drum(x,y+31,z,11,9,8.6,patina,8,.29,-2)
-        m.drum(x,y+39.96,z,2.8,3.41,2.8,trim,8,.06,-2)
+        m.box(x,y+39.53,z,10.06,1.28,6.84,trim)
+        m.drum(x,y+40.53,z,11,9,8.6,patina,8,.29,-2)
+        m.drum(x,y+49.49,z,2.8,3.41,2.8,trim,8,.06,-2)
         if(lod<3)for(const a of [-1,1])for(const c of [-1,1]){
           const u=x+a*4.14,v=z+c*2.84
-          m.drum(u,y+30.41,v,1.63,3.31,1.63,stone,8)
-          m.drum(u,y+33.72,v,1.88,3.94,1.88,patina,8,0,-2)
+          m.drum(u,y+39.94,v,1.63,3.31,1.63,stone,8)
+          m.drum(u,y+43.25,v,1.88,3.94,1.88,patina,8,0,-2)
         }
       }
       m.box(x,y+20.2,0,7.78,6.61,18.74,stone,-1,true)
@@ -148,12 +158,11 @@ export function bridge(m,b,lod){
     }
   }
   if(victorian){
-    const top=Y(P)+27
+    const top=Y(P)+36.53
     for(const t of [-1,1]){
       const z=t*11.57
-      const high=x=>abs(x)<=P?Y(0)+6.6+(top-Y(0)-6.6)*(x/P)**2:
-        Y(S)+.46+(top-Y(S)-.46)*(max(0,S-abs(x))/(S-P))**1.8
-      for(const [a,b] of [[-S,-P],[-P,P],[P,S]]){
+      const high=x=>Y(S)+.46+(top-Y(S)-.46)*(max(0,S-abs(x))/(S-P))**1.8
+      for(const [a,b] of [[-S,-P],[P,S]]){
         const rows=ceil((b-a)/4.78)
         for(let j=0;j<rows;j++){
           const x=a+(b-a)*j/rows,X=a+(b-a)*(j+1)/rows

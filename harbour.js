@@ -1,3 +1,6 @@
+import {displacement} from './ocean.js'
+import {rescueCutter,rescueStep,patrolSamples} from './rescue.js'
+import {cargoFleet,stepCargo,intersects,helmStep,crewPilot} from './shipping.js'
 import {bridges} from './east.js'
 import {terminals,localPoint,worldPoint,nearHull} from './marine.js'
 
@@ -13,21 +16,43 @@ export function ferryPose(z){
   // towards the two west bank landings. Double-ended hull, no turnabout.
   const end=terminals[z>b.z?0:1],length=abs(end.z-b.z)-19
   const t=(abs(z-b.z)-19)/length
-  const grade=t<=0||t>=1?0:(end.x-b.x)*6*t*(1-t)*Math.sign(z-b.z)/length
+  const lane=b.x-10.64
+  const grade=t<=0||t>=1?0:(end.x-lane)*6*t*(1-t)*Math.sign(z-b.z)/length
   const yaw=atan(grade)
-  return {x:b.x+(end.x-b.x)*smooth(t),z,yaw,s:sin(yaw),c:cos(yaw)}
+  return {x:lane+(end.x-lane)*smooth(t),z,yaw,s:sin(yaw),c:cos(yaw)}
 }
 export const onBridge=(p,r=0)=>abs(p.x-b.x)<b.gate+r&&abs(p.z-b.z)<12.7+r
 export function needsLift(ship){
+  if(ship.docked||ship.landing||ship.airDraft+.87<=b.crown-1.56)return false
+  if(abs(ship.x-b.x)>134||abs(ship.z-b.z)>approachDistance+ship.depth*.5)return false
+  if(ship.manual||ship.pilot){
+    const extent=(abs(ship.c)*ship.depth+abs(ship.s)*ship.width)*.5
+    const gap=abs(b.z-ship.z)-extent
+    if(gap<17.7&&abs(ship.x-b.x)<52)return true
+    const dir=abs(ship.speed)>.3?Math.sign(ship.speed):ship.order||0
+    const dz=(b.z-ship.z)*dir
+    if(dz*ship.c<=0||abs(ship.c)<.39||gap>min(143,55+abs(ship.speed)*13))return false
+    return abs(ship.x-b.x+ship.s*(b.z-ship.z)/ship.c)<45
+  }
+  if(!ship.ferry&&!ship.cutter)return false
   const d=(b.z-ship.z)*ship.dir
-  return ship.airDraft+.87>b.crown-1.56&&d<approachDistance&&d> -ship.depth*.5-21
+  return d<approachDistance&&d> -ship.depth*.5-21
 }
 
 export class Harbour{
-  constructor(){
+  constructor(world){
     this.ferry={...ferryPose(terminals[0].z),name:'Alder Ferry',ferry:true,depth:56,width:15.42,
-      airDraft:20.8,speed:0,dir:-1,wait:9,landing:terminals[0],heave:0,trips:0}
+      airDraft:20.8,ramp:1,speed:0,dir:-1,wait:9,landing:terminals[0],heave:0,trips:0}
+    this.cutter=rescueCutter()
+    this.ships=cargoFleet(world)
+    this.vessels=[this.ferry,this.cutter,...this.ships]
+    this.departures=0;this.nextCall=63
     this.bridge={phase:'road',gates:0,lift:0,elapsed:0,cycles:0}
+  }
+  get dockedCount(){
+    let n=0
+    for(const q of this.ships)if(q.docked)n++
+    return n
   }
   get closed(){return this.bridge.phase!=='road'}
   blocked(x,z,r=.31){
@@ -45,31 +70,40 @@ export class Harbour{
     this.bridge.elapsed=0
   }
   controls(sim,p,dt){
-    const h=this.bridge,f=this.ferry
+    const h=this.bridge
+    this.request=this.vessels.find(needsLift)
     h.elapsed+=dt
     switch(h.phase){
       case 'road':
-        if(!f.landing&&needsLift(f))this.set('warning')
+        if(this.request)this.set('warning')
         break
       case 'warning':
+        if(!this.request){this.set('road');break}
         // Occupancy interlock. Check both footways, both directions, parked
         // cars and pursuit units. A passenger or boat below is not on the road.
-        if(h.elapsed<3.2||!p.deck&&p.mode!=='boat'&&onBridge(p,p.mode==='car'?2.89:.59))break
+        if(h.elapsed<3.2||!p.deck&&p.mode!=='boat'&&!p.swim&&onBridge(p,p.mode==='car'?2.89:.59))break
         if(sim.cars.some(c=>!c.taken&&onBridge(c,2.87))||sim.people.some(a=>onBridge(a,.59)))break
         this.set('securing')
         break
       case 'securing':
+        if(!this.request){this.set('release');h.elapsed=.63+(1-h.elapsed/2.32)*2.32;break}
         h.gates=smooth(h.elapsed/2.32)
         if(h.gates===1)this.set('raising')
         break
       case 'raising':
+        if(!this.request){h.elapsed=(1-h.elapsed/7.4)*7.6;h.phase='lowering';break}
         h.lift=smooth(h.elapsed/7.4)
         if(h.lift===1)this.set('open')
         break
       case 'open':
-        if(!needsLift(f))this.set('lowering')
+        if(!this.request)this.set('lowering')
         break
       case 'lowering':
+        if(this.request){
+          h.phase='raising'
+          h.elapsed=max(0,(1-h.elapsed/7.6)*7.4)
+          break
+        }
         h.lift=1-smooth(h.elapsed/7.6)
         if(h.lift===0)this.set('release')
         break
@@ -79,13 +113,37 @@ export class Harbour{
         break
     }
   }
+  returnToCrew(world,q){
+    return crewPilot(world,this,q,patrolSamples)
+  }
   step(sim,p,dt){
-    const f=this.ferry
-    f.heave=.058*sin(sim.time*1.59)+.023*sin(sim.time*.892)
+    const q=p.deck,local=q?localPoint(q,p):null,yaw=q?.yaw
+    for(const a of this.vessels)if(a.manual&&!a.helm&&!a.pilot&&a.retry>0){
+      a.retry-=dt
+      if(a.retry<=0)this.returnToCrew(sim.world,a)
+    }
     this.controls(sim,p,dt)
-    const local=p.deck===f?localPoint(f,p):null,yaw=f.yaw
+    stepCargo(this,sim.world,p,sim.time,dt)
+    this.sail(sim,p,dt)
+    rescueStep(this,sim.world,p,this.cutter,sim.time,dt)
+    for(const a of this.vessels){
+      // Only visible ships and vessels under the player's control require
+      // every wave sample. Offshore schedules still run independently.
+      if(a!==q&&!a.manual&&abs(a.x-p.x)+abs(a.z-p.z)>977)continue
+      displacement(a,sim.time,dt,sim.wetness||0)
+    }
+    if(q){
+      const point=worldPoint(q,local.u,local.v)
+      p.x=point.x;p.z=point.z
+      p.yaw+=Math.atan2(sin(q.yaw-yaw),cos(q.yaw-yaw))
+    }
+  }
+  sail(sim,p,dt){
+    const f=this.ferry
+    if(f.manual){helmStep(sim.world,this,f,dt);return}
     if(f.landing){
       f.wait=max(0,f.wait-dt)
+      f.ramp=smooth(min(14-f.wait,f.wait)/1.41)
       if(f.wait>0)return
       f.landing=null
     }
@@ -97,28 +155,29 @@ export class Harbour{
     const dist=min(max(0,stop),f.speed*dt*f.c)
     const pose=ferryPose(f.z+dist*f.dir)
     // Give the small craft a chance to back out. Never drive through the player.
-    f.obstructed=p.mode==='boat'&&nearHull({...f,...pose},p.x,p.z,3.17)
-    if(f.obstructed){f.speed=0;return}
+    f.obstructed=(p.mode==='boat'||p.swim)&&nearHull({...f,...pose},p.x,p.z,3.17)
+    if(f.obstructed||this.vessels.some(a=>a!==f&&intersects({...pose,width:f.width,depth:f.depth},a,1.94))){f.speed=0;return}
     Object.assign(f,pose)
     if(stop<.003)f.speed=0
     if(abs(f.z-end.z)<.003){
       Object.assign(f,ferryPose(end.z))
       f.speed=0;f.landing=end;f.wait=14;f.dir=-f.dir;f.trips++
     }
-    if(local){
-      const pos=worldPoint(f,local.u,local.v)
-      p.x=pos.x;p.z=pos.z;p.yaw+=f.yaw-yaw
-    }
   }
   info(p){
-    const {bridge:h,ferry:f}=this
+    const {bridge:h,ferry:f,cutter:c}=this
+    if(c.obstructed&&p.mode==='boat')return 'Rescue cutter waiting  ·  Move clear of the channel'
+    if(c===p.deck&&!c.helm){
+      if(c.docked)return c.name+'   ·   Departing in '+Math.ceil(c.wait)+' s'
+      if(c.mast<.88)return 'Exchange Bridge  ·  Radar mast lowered'
+    }
     if(f.obstructed&&p.mode==='boat')return 'Ferry waiting  ·  Move clear of the channel'
     if(p.deck===f&&f.landing)return f.landing.name+'  ·  Departing in '+Math.ceil(f.wait)+' s'
     if(h.phase==='warning'&&!p.deck&&p.mode!=='boat'&&onBridge(p,2.89))
-      return 'Bridge lift requested  ·  Clear the span to let the ferry pass'
-    if(this.closed&&(p.deck===f||hypot(p.x-b.x,p.z-b.z)<148))
+      return 'Bridge lift requested  ·  Clear the span for river traffic'
+    if(this.closed&&(p.deck===f||p.deck===c||hypot(p.x-b.x,p.z-b.z)<148))
       return 'Lion Bridge  ·  '+({warning:'Clearing traffic',securing:'Gates closing',raising:'Lifting',
-        open:'Ferry crossing',lowering:'Lowering',release:'Gates opening'})[h.phase]
+        open:(this.request?.name||'River traffic')+' crossing',lowering:'Lowering',release:'Gates opening'})[h.phase]
     if(p.deck===f)return 'Alder Ferry   →   '+terminals[f.dir<0?1:0].name
     return ''
   }

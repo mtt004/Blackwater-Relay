@@ -25,7 +25,7 @@ const painters=`
   import {actorAtlas} from './actorModel.js'
   import {displayAtlas} from './shopDisplays.js'
   import {districtArt} from './districtArt.js'
-  import {relief} from './map.js'
+  import {relief} from './relief.js'
   const {diffuse,glow}=surfaceResponse(true)
   const layers={
     foliage:plantAtlas().image,garments:actorAtlas().image,district:districtArt(),

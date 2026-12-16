@@ -1,3 +1,4 @@
+import {diveSites} from './diveSites.js'
 // Deterministic camera survey. Runs against a standalone build, offline.
 import {chromium} from 'playwright-core'
 import assert from 'node:assert/strict'
@@ -37,7 +38,7 @@ try{
   const shots=list?list.split(','):['intro','street','car','wet','night','portrait','junction','marina','beach','pass','vines','market','boat','gold','rain']
   const frames=[]
   for(const shot of shots){
-    const frame=await page.evaluate(async shot=>{
+    const frame=await page.evaluate(async ({shot,diveSites})=>{
       const {game:g,view}=testCity,{sim,p,world:w,tour}=g
       g.newSession()
       g.density=view.q.density
@@ -58,7 +59,27 @@ try{
         Object.assign(p.vehicle,{x:p.x,z:p.z,yaw:p.yaw,speed:13})
         p.y=g.ground(p)
       }
-      switch(shot){
+      if(/^wreck[1-5]$/.test(shot)){
+        const a=diveSites[Number(shot.slice(5))-1]
+        g.life.record.gear=['air','fins']
+        const offset=a.id===2?7:3.71
+        stand(a.x+(a.id===2?3.17:-.05),a.z-offset,a.id===2?-.628:0,.28)
+        g.step(1/60)
+        g.keys.add('KeyX')
+        for(let i=0;i<Math.round((-a.y-2.3)*28);i++)g.step(1/60)
+        g.keys.clear()
+        if(!p.swim?.submerged)throw Error('Dry seabed '+shot)
+      }else if(/^hall[0-9]+$/.test(shot)){
+        const door=g.life.doors[Number(shot.slice(4))-1]
+        g.reset(door.entry)
+        g.use()
+        if(p.inside!==door)throw Error('No entrance to '+door.name)
+        g.pitch=.094
+      }else if(/^door[0-9]+$/.test(shot)){
+        const door=g.life.doors[Number(shot.slice(4))-1]
+        const pos=door.entry
+        stand(pos.x+door.s*4.2,pos.z+door.c*4.2,pos.yaw,.063)
+      }else switch(shot){
         case 'tractor':case 'yard':case 'cab':case 'tractorRear':{
           g.reset(g.tractorYard())
           if(shot!=='yard'){
@@ -70,6 +91,30 @@ try{
           break
         }
         case 'intro':break
+        case 'swimmer':case 'dive':case 'swimDeep':case 'flood':case 'driverEye':case 'pilotEye':case 'farmEye':case 'walkEye':{
+          if(shot==='driverEye')enter()
+          if(shot==='pilotEye'){sail();g.camYaw=p.yaw}
+          if(shot==='farmEye'){g.reset(g.tractorYard());enter()}
+          if(shot.endsWith('Eye')){g.firstPerson=true;g.pitch=.121;break}
+          if(shot==='flood'){
+            enter()
+            Object.assign(p,{x:153,z:286.7,speed:16,yaw:0})
+            g.camYaw=1.7
+            g.keys.add('KeyW')
+            for(let i=0;i<55;i++)g.step(1/60)
+          }else{
+            stand(53,304,0)
+            g.keys.add('KeyW');g.keys.add('ShiftLeft')
+            for(let i=0;i<(shot==='swimmer'?209:742);i++)g.step(1/60)
+            g.keys.clear()
+            if(shot!=='swimmer'){
+              g.keys.add('KeyX')
+              for(let i=0;i<(shot==='dive'?128:268);i++)g.step(1/60)
+            }
+          }
+          g.keys.clear()
+          break
+        }
         case 'street':break
         case 'westend':stand(2205,-516,1.695,-.089);break
         case 'mill':case 'barn':case 'granary':case 'farmhouse':case 'millgold':{
@@ -101,6 +146,90 @@ try{
           Object.assign(p,{x,z,yaw,speed:2});Object.assign(p.vehicle,{x,z,yaw,speed:2})
           g.pitch=pitch;g.camYaw=yaw;p.y=g.ground(p)
           if(shot==='shippingGold')g.daylight=.439
+          break
+        }
+        case 'station':case 'rescue':case 'patrol':case 'cutter':case 'cutterhelm':case 'rescueNight':{
+          const q=sim.harbour.cutter
+          stand(2668.83,-737,-Math.PI/2,.036)
+          if(shot==='station')break
+          if(shot==='rescue'||shot==='rescueNight'){
+            stand(2675.52,-712,-2.331,-.033)
+            if(shot==='rescueNight')g.daylight=.047
+            break
+          }
+          g.use()
+          if(p.deck!==q)throw Error('Cutter boarding failed')
+          p.z+=4.48
+          g.use()
+          if(!p.cabin)throw Error('Cutter helm inaccessible')
+          if(shot==='cutterhelm')break
+          if(shot==='patrol'){
+            for(let i=0;i<60*150;i++){
+              g.step(1/60)
+              if(q.z>-172)break
+            }
+          }
+          g.use()
+          g.camYaw-=1.124;g.pitch=.262
+          break
+        }
+        case 'ferrydock':case 'ferry':case 'ferryride':case 'ferryroof':{
+          const f=sim.harbour.ferry
+          if(shot==='ferrydock'){stand(2571,-28,Math.PI/2,-.139);break}
+          stand(f.x-17.36,f.z,Math.PI/2)
+          g.use()
+          if(p.deck!==f)throw Error('Ferry boarding failed')
+          if(shot==='ferryroof')g.use()
+          if(shot==='ferryride'||shot==='ferry'){
+            Object.assign(p,{x:f.x,z:f.z-23.4,yaw:Math.PI})
+            g.camYaw=p.yaw;g.pitch=-.135
+          }
+          if(shot==='ferryride')for(let i=0;i<60*29;i++)g.step(1/60)
+          break
+        }
+        case 'wheelhouse':case 'interior':case 'highseas':case 'helm':case 'castoff':
+        case 'gangway':case 'cargo':case 'roofdeck':case 'returnquay':{
+          const q=sim.harbour.ships[0]
+          stand(q.x-28.62,44,Math.PI*.5,.04)
+          if(shot!=='gangway'){
+            g.use()
+            if(p.deck!==q)throw Error('Failed to board')
+            if(['roofdeck','wheelhouse','helm','interior','castoff','highseas'].includes(shot)){
+              p.z=q.z+q.depth*.345-6.42
+              g.use()
+              if(!p.cabin)throw Error('Failed to enter wheelhouse')
+              if(shot==='roofdeck'){
+                p.x=q.x-8.87;p.z=q.z+q.depth*.345+1.3;g.use()
+                if(!p.upper)throw Error('Missing roof access')
+                g.camYaw+=.38
+              }else if(shot!=='wheelhouse'){
+                g.use()
+                if(p.mode!=='ship')throw Error('Missing helm')
+                if(shot==='interior'){g.shipView=1;g.camYaw=q.yaw;g.pitch=.119}
+                if(shot==='castoff'){
+                  g.keys.add('KeyS')
+                  for(let i=0;i<1600;i++)g.step(1/60)
+                  g.keys.clear()
+                  if(q.z<140)throw Error('Ship did not move · '+q.blocked)
+                }
+                if(shot==='highseas'){
+                  q.manual=false;q.docked=false;q.progress=315;q.ramp=0
+                  g.camYaw+=1.4
+                }
+              }
+            }
+            if(shot==='returnquay')g.camYaw=q.yaw+Math.PI*.5
+          }
+          break
+        }
+        case 'stopgate':case 'stopnight':case 'deckroad':{
+          stand(2597,-158.88,1.665,-.19)
+          if(shot==='stopnight')g.daylight=.067
+          break
+        }
+        case 'lift':case 'raising':case 'watch':case 'liftgold':{
+          stand(2569,-65,2.225,-.195)
+          if(shot==='liftgold')g.daylight=.462
           break
         }
         case 'parliament':stand(2293,-99,1.92,-.225);break
@@ -224,6 +353,14 @@ try{
         default:throw Error('Unknown view '+shot)
       }
       for(let i=0;i<90;i++)sim.step(1/60,p,g.density)
+      if(['stopgate','stopnight','lift','raising','liftgold'].includes(shot)){
+        const h=sim.harbour
+        for(let i=0;i<3700;i++){
+          sim.step(1/60,p,g.density)
+          if(shot==='raising'?h.bridge.lift>.423:h.ferry.z< -135)break
+        }
+        if(h.bridge.lift<.42)throw Error('Bridge did not open')
+      }
       if(shot==='bench'||shot==='seated'){
         for(let i=0;i<280;i++)sim.step(1/60,p,g.density)
         const occupied=sim.people.filter(a=>a.bench&&a.sit>.96)
@@ -287,7 +424,7 @@ try{
       const {renderer}=view,gl=renderer.getContext()
       const data=renderer.domElement.toDataURL('image/jpeg',.96).split(',')[1]
       return {shot,bytes:data,draws:renderer.info.render.calls,tris:renderer.info.render.triangles,err:gl.getError(),mem:renderer.info.memory}
-    },shot)
+    },{shot,diveSites})
     const {bytes,...sample}=frame
     const data=Buffer.from(bytes,'base64')
     assert.ok(data.length>10000)

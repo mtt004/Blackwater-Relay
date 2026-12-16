@@ -89,9 +89,11 @@ export function animateActor(group,dt,time,speed,steer=0,siren=false,braking=fal
     }
     const wheelAngle = occupied==='player' ? (r.beacon?.765:.59)*steer/(1+Math.abs(speed)*.046) : .47*steer
     for (const s of sides) {
-      r['front'+s].rotation.set(group.phase,wheelAngle,0,'YXZ')
-      r['caliper'+s].rotation.y=wheelAngle
-      r['rear'+s].rotation.x = group.rearPhase??group.phase
+      const wheel=occupied==='player'&&state.wheels?.[s>0?0:1]
+      const rear=occupied==='player'&&state.wheels?.[s>0?2:3]
+      r['front'+s].rotation.set(wheel?wheel.rotation:group.phase,wheel?wheel.angle:wheelAngle,0,'YXZ')
+      r['caliper'+s].rotation.y=wheel?wheel.angle:wheelAngle
+      r['rear'+s].rotation.x = rear?rear.rotation:group.rearPhase??group.phase
       r['brake'+s].scale.setScalar(braking?1:.0001)
       const light = r['light'+s]
       if (light) light.scale.setScalar(siren && Math.sign(Math.sin(19*time))===s ? 1 : .0001)
@@ -144,6 +146,7 @@ export function advanceStride(group,dt,speed,height){
   group.phase=(group.phase+dt*v*TAU/(stride*height))%TAU
   return run
 }
+const hanging=new T.Vector3(0,-1,0),swimArm=new T.Vector3()
 function movePerson(group,dt,time,speed,jump,state){
   const r=group.rig,run=advanceStride(group,dt,speed,group.scale.y),stride=1.424+1.51*run
   const phase=group.phase,swing=cos(phase+.42*run),shift=sin(phase+.32*run)
@@ -171,6 +174,33 @@ function movePerson(group,dt,time,speed,jump,state){
       s*(.052+.07*run+.012*breathing+.71*air+.34*alarm+shock)-hip*standing*.64)
     r['elbow'+s].rotation.set(-.255-.15*gait-.815*run*gait+.127*stroke-.511*air-
       standing*(.054+.035*sin(t*.96+s)),s*(-.17-.094*run)*standing,-s*(.062+.05*standing))
+  }
+  if(state.swim){
+    // Alternate the recovery and catch over a rolling torso. Treading uses
+    // both arms to scull near the surface and a slow bending kick.
+    const a=state.swim,phase=a.stroke,kick=sin(phase*2)
+    const k=clamp(speed*.784+(a.submerged?.45:0),0,1)
+    const pitch=a.pitch
+    r.base.position.set(0,1.57*(1-cos(pitch)),-1.57*sin(pitch))
+    r.base.rotation.x=pitch
+    r.torso.rotation.set(.038,.216*k*sin(phase),.053*sin(phase))
+    r.head.rotation.set(-clamp(pitch*.88,0,a.submerged?.33:.91),.24*sin(phase),0)
+    for(const s of sides){
+      const cycle=phase+(s<0?PI:0)
+      const pull=cos(cycle),sweep=sin(cycle)
+      // Interpolate limb directions, not Euler phases. The pose stays
+      // continuous through a whole revolution even at half speed.
+      const glide=clamp(a.depth*.91+.24,0,1)
+      const wide=.24+.65*max(0,-sweep)
+      swimArm.set(s*lerp(.86+.21*pull,wide,k),
+        lerp(-.42-.26*pull,lerp(pull,.38+.62*pull,glide),k),
+        lerp(.27+.63*sweep,lerp(sweep,.42*max(.06,sweep),glide),k)).normalize()
+      r['arm'+s].quaternion.setFromUnitVectors(hanging,swimArm)
+      r['elbow'+s].rotation.set(-.66+.46*pull,.14*s,-.21*s)
+      r['thigh'+s].rotation.set(-.26*(1-k)+s*kick*.276,s*.11,s*.104)
+      r['shin'+s].rotation.x=.31+.21*sin(2*phase+.62)*s+.29*(1-k)
+      r['foot'+s].rotation.set(1.09+.16*kick*s,s*.082,0)
+    }
   }
   if(state.sit>0){
     const w=state.sit,lean=sin(w*PI),seat=group.seatHeight??.488

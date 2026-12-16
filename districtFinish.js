@@ -6,7 +6,7 @@ import {baked,texture} from './assets.js'
 
 // Modes -1 masonry, -2 metal, -3 glazing, -4 warm luminaires,
 // -5 red beacons, -6 matte paint, -7 cool lights. Modes 0..23 are
-// panels, 24..71 business signs. Each polygon carries a constant mode.
+// panels, 24..89 business signs. Each polygon carries a constant mode.
 const surface=`
   float key=floor(vDistrict.x+.5);
   float day=districtClimate.x;
@@ -39,14 +39,14 @@ const surface=`
   if(key>=0.){
     float panel=key;
     bool fascia=key>=24.;
-    if(fascia)panel=12.+floor((key-24.)/8.);
+    if(fascia)panel=12.+floor((key-24.)/11.);
     vec2 origin=vec2(mod(panel,6.),floor(panel/6.));
     vec2 size=vec2(6.,4.);
     vec2 local=clamp(uv,.006,.994);
     vec2 span=vec2(.982);
     if(fascia){
-      origin.y+=mod(key-24.,8.)/8.;
-      span.y=.121;
+      origin.y+=mod(key-24.,11.)/11.;
+      span.y=.0878;
     }
     bool window=key<6.;
     bool retail=key>=6.&&key<12.;
@@ -76,7 +76,7 @@ const surface=`
       local=mix(local,clamp(back,.009,.991),glass*closeup);
     }
     local.y=1.-local.y;
-    vec2 at=(origin+span*local+(vec2(1.,fascia?.125:1.)-span)*.5)/size;
+    vec2 at=(origin+span*local+(vec2(1.,fascia?.090909:1.)-span)*.5)/size;
     at.y=1.-at.y;
     paint=textureGrad(map,at,gradientX*span/size,gradientY*span/size).rgb;
     if(window){
@@ -91,6 +91,8 @@ const surface=`
     }else if(retail)emission=paint*vec3(1.62,1.36,.91)*(.48+1.17*night);
     else if(fascia||key==20.)emission=paint*(.11+night*1.29);
     else if(key>21.)metal=.4;
+  }else if(key==-8.){
+    emission=vColor.rgb*(1.08+night*1.23);
   }else if(key==-4.||key==-5.||key==-7.){
     emission=(key==-4.?vec3(1.,.68,.3):key==-5.?vec3(1.,.022,.006):vec3(.68,.86,1.))*
       (.28+night*2.94);

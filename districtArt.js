@@ -1,5 +1,6 @@
+import {shipNames} from './shipping.js'
 // Sustainable atlas layout. Six 512-pixel columns: upper-floor treatments,
-// six recessed retail interiors, eight rows of fascia lettering and roofs.
+// six recessed retail interiors, eleven rows of fascia lettering and roofs.
 export const lettering=[
   'The Copper Finch','ALDER  &  CO.','HALYARD','Bread & Butter','DOCKSIDE   BOOKS','BOWERY',
   'LOW TIDE','KINGS   PRINT','Field & Fern','WEST   CENTRAL','GRANGE','Albion House',
@@ -8,7 +9,8 @@ export const lettering=[
   'THE   LANTERN','PARLIAMENT   HALL','ROYAL   EXCHANGE','ATLAS   TOWER','MERIDIAN   PINNACLE','NORTHSTAR',
   'CROWN   PLAZA','THE   ROTUNDA','HARBOUR   EXCHANGE','PORT   STERLING','ALDER   MILL','VALE   GRANARY',
   'ALDER   DAIRY','BALTIC   SKY','CASPIAN','ORIOLE','ESTUARY','STERLING   CUSTOMS',
-  'ALDER   FERRY','SOUTHWARK   STEPS','EXCHANGE   LANDING','UPPER   DECK','GANGWAY','BRIDGE   LIFT'
+  'ALDER   FERRY','SOUTHWARK   STEPS','EXCHANGE   LANDING','UPPER   DECK','GANGWAY','BRIDGE   LIFT',
+  ...shipNames.slice(4).map(n=>n.toUpperCase()),'COASTGUARD','RESCUE   SERVICE','ALDER   STATION','WHEELHOUSE','NORTH   WATCH','RIVER   PATROL'
 ]
 export const signPaint=['#17443b','#282b31','#344f67','#861a26','#16455e','#212c36',
   '#0c5c5e','#431c22','#4c5e42','#242932','#76422f','#253047',
@@ -212,8 +214,9 @@ export function districtArt(){
     bar(3,480,506,29,'#191e21')
   })
   for(let i=0;i<6;i++)panel(12+i,()=>{
-    for(let j=0;j<8;j++){
-      const id=i*8+j,y=j*64,col=id>=42?['#155269','#215260','#215260','#116453','#136053','#863127'][id-42]:id===36?'#2a5335':signPaint[id]||'#1d2b38'
+    g.scale(1,8/11)
+    for(let j=0;j<11;j++){
+      const id=i*11+j,y=j*64,col=id>=48?(id===61?'#a62d22':'#192d40'):id>=42?['#155269','#215260','#215260','#116453','#136053','#863127'][id-42]:id===36?'#2a5335':signPaint[id]||'#1d2b38'
       fill(col,0,y,512,65)
       fill(gradient(y,64,'#0804056a','#edd3c60e','#281f181d'),0,y,512,64)
       for(const z of [y+4,y+59])fill('#ffd9a572',9,z,494,1.7)

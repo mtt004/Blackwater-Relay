@@ -67,12 +67,23 @@ export function roadGrid(w){
       sections.set(d,sample)
       return sample
     }
+    // Cut the ordinary road mesh at the trunnions. Reuse this exact strip
+    // generator for the moving leaves, including paint UVs and stone kerbs.
+    const hinge=r.bridge?.hinge,mid=length*.5
     function strip(layer,start,end,l,r,y1,y2,col,col2=col,step=2,stamp,trim){
+      if(tile.leaf){
+        start=Math.max(start,mid+(tile.leaf<0?-hinge:0))
+        end=Math.min(end,mid+(tile.leaf<0?0:hinge))
+      }
       for(let a=start;a<end;){
         let b=Math.min(end,a+step)
         if(trim&&(Math.abs(a-first)<4.3||Math.abs(a-last)<4.3))b=Math.min(end,a+.47)
+        if(hinge&&!tile.leaf){
+          if(a>=mid-hinge&&a<mid+hinge){a=mid+hinge;continue}
+          if(a<mid-hinge)b=Math.min(b,mid-hinge)
+        }
         const begin=at(a)
-        if((trim?at(trim(a,0)):begin).key!==tile.key){a=b;continue}
+        if(!tile.leaf&&(trim?at(trim(a,0)):begin).key!==tile.key){a=b;continue}
         // Keep shoulders and paint out of the adjoining lane at oblique forks.
         if(!trim&&layer!==base&&(a<42||b>length-42)){
           const mid=at((a+b)/2),offset=(l+r)/2
@@ -135,6 +146,10 @@ export function roadGrid(w){
       if(width>=12&&!r.rural)for(let a=first+6;a<last-6;a+=6)mark(a,a+1,3.79,3.92,cream)
       const stop=s<0?length-stopLine(r,s):stopLine(r,s)
       mark(stop-.18,stop+.18,.1,h-.5,white)
+      if(hinge){
+        const barrier=mid-s*(r.bridge.gate+2.16)
+        mark(barrier-.246,barrier+.246,.083,h-.42,white)
+      }
       yield
     }
     if(r.style==='pass'){

@@ -69,7 +69,7 @@ export class Masonry{
       a=p;b=q
     }
   }
-  beam(a,b,r,color,mode=-1,n=4){
+  beam(a,b,r,color,mode=-1,n=4,cap=false){
     const x=b[0]-a[0],y=b[1]-a[1],z=b[2]-a[2],l=hypot(x,y,z)
     if(l<1e-5)return
     const d=hypot(x,z),u=d>1e-5?z/d:1,v=d>1e-5?-x/d:0
@@ -80,7 +80,13 @@ export class Masonry{
       const angle=2*PI*(i+.5)/n
       const U=cos(angle),V=sin(angle)
       const j=point(a,U,V),k=point(b,U,V)
-      if(i)this.quad(f,j,k,g,color,mode)
+      if(i){
+        this.quad(f,j,k,g,color,mode)
+        if(cap){
+          this.quad(a,j,f,null,color,mode)
+          this.quad(b,g,k,null,color,mode)
+        }
+      }
       f=j;g=k
     }
   }

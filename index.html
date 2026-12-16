@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2308272d'/%3E%3Cpath d='M7 20 18 4v16zm13 0V9l6 11zM5 22h22l-4 5H9z' fill='%23ffcc63'/%3E%3C/svg%3E">
 <title>Porto Lucente · Free Roam</title>
 <style>
 :root{--ink:#08272d;--paper:#fff9e8;--gold:#ffcc63;--mist:#dcebea;--line:#ffffff42}
@@ -68,6 +69,10 @@ label{display:flex;align-items:center;gap:8px}
 #travel{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
 #travel .spot{font-size:12px;padding:8px 3px}
 #travel .destination{grid-row:1;color:#ffe4a8;border-color:#f1c87761;background:#f6bf6017}
+#travel .activity{grid-row:2;color:#aff4ef;border-color:#47d2ba64;background:#47d2ba0f}
+#travel .activity:nth-child(n+16){grid-row:3}
+#travel .activity:nth-child(n+19){grid-row:4}
+#sailing{font-size:12px;line-height:1.45;color:#c3dedb;margin-top:8px}
 #travel button:first-child{grid-column:span 1}
 #atlas{touch-action:none}
 .chartBar{display:flex;align-items:center;gap:6px;color:#bed1d1;font-size:12px;margin-top:7px}
@@ -114,6 +119,92 @@ select{background:#143946;border:1px solid #ffffff66;color:var(--paper);padding:
  #local{gap:7px}#name{font-size:20px}#hint{bottom:32vh}#speed{gap:9px}#kmh{font-size:34px}
  #intro footer{font-size:10px}#chosen{display:none}.panel h2{font-size:36px}
 }
+#journal .panel{width:min(1050px,95vw);padding:clamp(15px,3vh,31px) clamp(14px,2.55vw,32px);background:linear-gradient(112deg,#0b333cfa,#08252efa);display:flex;flex-direction:column;overflow:hidden;height:min(825px,94vh);border-radius:10px}
+#journal h2{font-size:clamp(33px,5.9vh,52px)}
+#journal .action{padding:14px 18px}
+#journal .head{display:flex;gap:21px;align-items:center;flex-wrap:wrap}
+#purse{font-size:17px;font-weight:700;color:var(--gold);font-variant-numeric:tabular-nums}
+#saved{font-size:12px;color:#ffc9a2}
+#chapters{margin:14px 0 0;display:flex;gap:clamp(13px,3.6vw,39px);border-bottom:1px solid #edf8f247}
+.chapter{font-size:15px;font-weight:600;padding:9px 0 12px;border-bottom:3px solid transparent;color:#c7dcda;letter-spacing:.4px}
+.chapter[aria-pressed=true]{color:var(--gold);border-color:currentColor}
+.chapter:hover{color:var(--paper)}
+#pages{min-height:0;flex:1;display:grid;grid-template-columns:minmax(0, .88fr) minmax(0,1.12fr);gap:clamp(15px,3vw,39px);font-size:14px}
+#pages.trade,#pages.sea,#pages.garage{grid-template-columns:repeat(2,minmax(0,1fr))}
+#pages>section{padding:clamp(13px,2.8vh,23px) 9px 14px 0;overflow:auto;scrollbar-width:thin;scrollbar-color:#bdceba63 transparent;overscroll-behavior:contain}
+#pages strong{font-weight:600}
+#pages h3{font:italic clamp(27px,4.75vh,38px)/1.05 Georgia,serif;letter-spacing:-1px;margin:0}
+#pages p{line-height:1.5;margin:.65em 0 1.12em;color:#d3e6e3;font-size:14px}
+#pages .jsheet>p{max-width:53ch}
+#pages .kicker{font-size:10px;letter-spacing:2px;display:block;color:var(--gold);margin-bottom:10px}
+.jplace{display:grid;grid-template-columns:30px 1fr auto;gap:12px;align-items:center;width:100%;text-align:left;padding:11px 10px;border-top:1px solid #edf8f223}
+.jplace strong,.jplace strong+span{display:block}
+.jplace strong+span{color:#accacb;font-size:12px}
+.jnum{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;border:1px solid #bad7d4a3;font-size:13px;font-weight:700}
+.jnum.visited{background:#99d1be;color:#052229}
+.jplace:hover{background:#ebfff40f}
+.jplace[aria-pressed=true]{background:#ffcf681c;box-shadow:inset 3px 0 var(--gold)}
+.jplace[aria-pressed=true] .jnum{background:var(--gold);color:var(--ink);border-color:transparent}
+.jplace[aria-pressed=true] strong,.premium{color:var(--gold)}
+.jplace:focus-visible,.jbtn:focus-visible{outline-offset:-3px}
+.jdist{font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.jcard{position:relative;margin:0 0 clamp(14px,3vh,24px);border:1px solid #c3d5cc85;overflow:hidden;border-radius:5px}
+.jcard canvas,.jphoto img{width:100%;display:block}
+.jcaption{position:absolute;left:12px;bottom:10px;color:#fff7dc;background:#092d37ee;padding:5px 10px;border-radius:3px;font-size:12px;font-weight:600;letter-spacing:.45px}
+.jkeys,.jactions,.jfoot,.jline,.jtimes div{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.jkeys{padding:12px 0;border-block:1px solid #edf8f232;gap:10px 23px}
+.jkeys b{color:var(--gold);margin-right:9px}
+.jactions{margin-top:18px}
+.jbtn{font-weight:600;white-space:nowrap;border:1px solid #ebfff455;background:#e6fff610;padding:8px 14px;border-radius:4px;font-size:13px}
+.jactions .jbtn{font-size:14px;padding:10px 18px}
+.jbtn:hover{background:#ffffff28;border-color:var(--gold)}
+.jbtn.primary{background:var(--gold);color:var(--ink);border-color:transparent}
+.jbtn.primary:hover{background:#ffdf99}
+.jline,.jtimes div{justify-content:space-between;border-top:1px solid #edf8f232;padding:10px 0;flex-wrap:nowrap;gap:13px}
+.jline>div{min-width:0}
+#pages .jline p{margin:2px 0 0;font-size:13px;color:#b9d1ce;line-height:1.38}
+.jline+.jbtn,.jtimes+.jbtn,.jlist>.jline:last-child{margin-top:8px}
+.jtimes div{padding:7px 0}
+.jtimes b{font-weight:500;color:#cae7db}
+.jprices{border-collapse:collapse;width:100%;text-align:right;font-size:14px;font-variant-numeric:tabular-nums}
+.jprices tr{border-top:1px solid #edf8f232}
+.jprices th,.jprices td{padding:8px 0 8px 5px}
+.jprices th{font-size:12px;color:#b6d2ce}
+.jprices :is(th,td):first-child{text-align:left;padding-left:0}
+.jprices .jbtn{padding:5px 8px}
+.jalbum{grid-column:1/-1}
+.jprints{display:grid;grid-template-columns:repeat(2,1fr);gap:17px 23px}
+.jprints .jcard,.jphoto,.jphoto img{width:100%;aspect-ratio:16/9;margin:0;display:block;border-radius:5px}
+.jprints canvas{height:100%;object-fit:cover}
+.jprints .jline{border:none}
+.jzoom{z-index:2;position:fixed;inset:0;background:#051d26f5;display:grid;place-content:center;gap:12px}
+.jzoom img{width:min(85vw,136vh,1080px)}
+.jfoot{border-top:1px solid #edf8f247;color:#bdd3ce;padding-top:12px;justify-content:space-between;font-size:12px}
+.jfoot button{color:var(--paper)}
+.jfoot button:hover{color:var(--gold)}
+#mapJournal{margin-left:auto}
+@media(max-width:830px){
+ #journal .panel{padding:16px}#journal .head{gap:8px}
+ #chapters{justify-content:space-between;gap:2px;margin-top:7px}
+ .chapter{font-size:13px;letter-spacing:0}
+ #pages:is(.places,.trade,.sea,.garage,.photos){overflow:auto;display:flex;flex-direction:column;gap:0}
+ #pages>section{overflow:visible;flex:none}
+ #pages:is(.places,.sea) .jlist{max-height:28vh;overflow:auto}
+ .jfoot span{display:none}.jprints{grid-template-columns:1fr}
+}
+@media(max-width:545px){
+ #journal h2{font-size:26px}#journal .action{gap:5px;font-size:10px;padding:10px}
+ #purse{font-size:14px}.jplace{padding:7px 5px}.jplace strong{font-size:13px}
+ #mapJournal{display:none}
+}
+@media(max-height:600px) and (min-width:831px){.jcard{max-height:120px;display:grid;align-content:center}.jfoot{display:none}}
+@media(max-width:1180px) and (min-width:761px){
+ #hint{bottom:24vh}#msg{max-width:52vw;white-space:normal;top:3vh}
+ #name{font-size:25px}
+}
+@media(min-width:1181px){#hint{max-width:37vw;white-space:normal}}
+#free #wallet{color:#ffe2a0;font-weight:600;font-size:13px}
+#free{max-width:32vw}
 </style>
 </head>
 <body>
@@ -126,11 +217,11 @@ select{background:#143946;border:1px solid #ffffff66;color:var(--paper);padding:
 <div><h1>Porto<span>Lucente</span></h1>
 <div class="actions"><button id="start" class="action">Start exploring <b>→</b></button><button class="ghost" id="settings">Settings</button></div>
 </div>
-<footer><div><kbd>Enter</kbd> Play &emsp; <kbd>M</kbd> Map &amp; travel</div><div id="chosen"></div></footer>
+<footer><div><kbd>Enter</kbd> Play &emsp; <kbd>M</kbd> Map &amp; travel &emsp; <kbd>J</kbd> Journal</div><div id="chosen"></div></footer>
 </section>
 <section id="hud" hidden>
-<div id="free"><div id="conditions"></div><div id="nav"></div><div id="chain"></div></div>
-<div id="local"><canvas id="mini" width="380" height="380"></canvas><div><div id="name"></div><div class="caps">M &nbsp; Map &nbsp; / &nbsp; Esc &nbsp; Menu</div></div></div>
+<div id="free"><div id="conditions"></div><div id="nav"></div><div id="chain"></div><div id="wallet"></div></div>
+<div id="local"><canvas id="mini" width="380" height="380"></canvas><div><div id="name"></div><div class="caps">M &nbsp; Map &nbsp; / &nbsp; J &nbsp; Journal &nbsp; / &nbsp; Esc &nbsp; Menu</div></div></div>
 <div id="speed" hidden><span id="limit"></span><div><div id="kmh"></div><small id="units"></small></div></div>
 <div id="hint"></div><div id="msg"></div>
 <div id="status" hidden><div id="stars"></div><div id="reason"></div><div id="bar"></div></div>
@@ -150,30 +241,49 @@ select{background:#143946;border:1px solid #ffffff66;color:var(--paper);padding:
 <div class="controls">
 <div class="control">Move / drive / sail <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span></div>
 <div class="control">Look around <span>Mouse drag / <kbd>Q</kbd><kbd>R</kbd></span></div>
-<div class="control">Enter or exit <kbd>E</kbd></div>
+<div class="control">Board / helm / exit <kbd>E</kbd></div>
+<div class="control">First / third person <kbd>V</kbd></div>
+<div class="control">Dive / swim up <span><kbd>X</kbd><kbd>Space</kbd></span></div>
+<div class="control">Ship thrusters <span><kbd>Z</kbd><kbd>X</kbd></span></div>
+<div class="control">Docking pilot <kbd>B</kbd></div>
 <div class="control">Sprint <kbd>Shift</kbd></div>
 <div class="control">Jump / handbrake <kbd>Space</kbd></div>
 <div class="control">Rear view / horn <span><kbd>C</kbd><kbd>H</kbd></span></div>
 <div class="control">Zoom <span>Mouse wheel</span></div>
 <div class="control">Map / menu <span><kbd>M</kbd><kbd>Esc</kbd></span></div>
+<div class="control">Island journal <kbd>J</kbd></div>
+<div class="control">Enter / trade / take photo <kbd>E</kbd></div>
+<div class="control">Leave viewpoint / jump overboard <kbd>X</kbd></div>
+<div class="control">Swim faster <kbd>Shift</kbd></div>
 <div class="control">End run or clear pin <kbd>T</kbd></div>
 <div class="control">Return to your car <kbd>G</kbd></div>
 </div>
-<div class="row section"><button class="ghost" id="openMap">City map</button><button id="home" class="ghost">Title screen</button></div>
+<div class="row section"><button class="ghost" id="openMap">City map</button><button class="ghost" id="openJournal">Island journal</button><button id="home" class="ghost">Title screen</button></div>
 </div></section>
 <section id="map" class="overlay" hidden>
-<div class="panel"><div class="row"><h2>Regional map</h2><button class="action" id="closeMap">Close <b>×</b></button></div>
+<div class="panel"><div class="row"><h2>Regional map</h2><button class="ghost" id="mapJournal">Island journal</button><button class="action" id="closeMap">Close <b>×</b></button></div>
 <div id="mapBody">
 <div><canvas id="atlas" width="2016" height="936" aria-label="Road map. Select a destination to navigate."></canvas>
 <div class="chartBar"><span>Scroll to zoom · Drag to pan</span><button id="zoomOut" aria-label="Zoom out">−</button><button id="zoomIn" aria-label="Zoom in">+</button><button id="locate">Find me</button><button id="fit">Full map</button></div>
 <div id="guide"></div></div>
 <aside>
-<div class="caps section" id="mapText"></div><div id="travel"></div>
+<div class="caps section" id="mapText"></div><div id="travel"></div><div id="sailing"></div>
 <div class="caps section">Optional drives</div><div id="routes"></div>
 <div class="section" id="records"></div>
 <button class="ghost" id="clearPin" hidden>Clear route</button>
 </aside></div>
 </div></section>
+<section id="journal" class="overlay" hidden>
+  <div class="panel">
+    <div class="row"><div class="head"><h2>Island journal</h2><span id="purse"></span><span id="saved"></span></div>
+      <button class="action" id="closeJournal">Close <b>×</b></button></div>
+    <nav id="chapters" aria-label="Journal chapters"></nav>
+    <div id="pages"></div>
+    <div class="jfoot"><button id="journalMap"><kbd>M</kbd> Regional map</button>
+      <span>← → &nbsp; Chapters &emsp; ↑ ↓ &nbsp; Places &amp; dive sites</span>
+      <span><kbd>J</kbd> Close journal</span></div>
+  </div>
+</section>
 <section id="arrest" hidden><div class="caps">Polizia municipale</div><h2>Detained</h2><button class="action" id="restart">Return to the city <b>→</b></button></section>
 <div id="perf" hidden></div>
 <div id="loading" role="status">
@@ -203,10 +313,45 @@ window.addEventListener('error',launchError)
 window.addEventListener('unhandledrejection',launchError)
 </script>
 <!-- source -->
-<script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/"}}</script>
-<script type="module">
+<script>
 if(location.protocol==='file:')location.replace('./Porto%20Lucente.html'+location.hash)
-else import('./main.js')
+else {
+  // Python's static server revalidates by file mtime, rounded to seconds.
+  // A fresh URL for every local module avoids mixing edits across reloads.
+  const version=Date.now().toString(36)
+  const imports={three:'./node_modules/three/build/three.module.js','three/addons/':'./node_modules/three/examples/jsm/'}
+  const modules=`
+    disturbance
+    journal
+    relief
+    interiors
+    furnishing
+    interiorKit
+    islandLife
+    venues
+    reef
+    diveSites
+    swim
+    ocean
+    dynamics
+    actorBoat actorCache actorModel actorPeople actorTractor actorVehicles actors architecture assets
+    beach blockGeometry boarding bridges contact crops crowd districtArt districtFinish districtMesh districts
+    drivingEffects east facadeMaterial farmstead ferry fleetView frameBudget freight geometryStream
+    harbour harbourAtlas horizon impacts junctions kingshaven landmarks landuse liftBridge light main map
+    marine optics parcels pavement plantAtlas plants play props reflection region render rescue rescueView
+    roadLight roam sandTracks scenicPart seafront shipping shopDisplays shopMirror simulation skyline
+    sound streetDecals streets surfaces terrain vehicleLight water weather wheelhouse world
+  `.trim().split(/\s+/)
+  for(const name of modules){
+    const url='./'+name+'.js'
+    imports[url]=url+'?run='+version
+  }
+  const map=document.createElement('script')
+  map.type='importmap'
+  map.textContent=JSON.stringify({imports})
+  document.head.append(map)
+  import('./main.js')
+}
 </script>
 <!-- end source -->
 </body></html>

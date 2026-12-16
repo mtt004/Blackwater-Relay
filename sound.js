@@ -1,3 +1,4 @@
+import {liftSite} from './harbour.js'
 export class Sound{
   start(){
     if(this.ctx){this.ctx.resume();return}
@@ -16,6 +17,8 @@ export class Sound{
       s.connect(f).connect(g).connect(this.master);s.start()
       return {pitch:f.frequency,level:g.gain}
     }
+    this.shipHorn=source('triangle',119);this.shipHorn2=source('sine',176.5)
+    this.ferry=noise(124);this.bell=source('sine',994);this.bell2=source('sine',1489)
     this.motor=source('triangle',42);this.motor2=source('sawtooth',43)
     this.siren=source('sine',660);this.horn=source('sawtooth',370);this.horn2=source('triangle',445)
     this.wind=noise(600);this.road=noise(160);this.step=noise(280);this.hit=noise(400)
@@ -31,6 +34,20 @@ export class Sound{
       voice.level.setTargetAtTime(level,t,.04)
       if(hz)voice.pitch.setTargetAtTime(hz,t,.046)
     }
+    const {bridge,ferry}=sim.harbour
+    const attenuation=(a,d)=>1/(1+((p.x-a.x)**2+(p.z-a.z)**2)/(d*d))
+    const bell=(bridge.phase==='warning'||bridge.phase==='securing')?
+      .085*attenuation(liftSite,95)*Math.exp(-7*(bridge.elapsed%.63)):0
+    set(this.bell,bell)
+    set(this.bell2,bell*.68)
+    const sounding=p.mode==='ship'&&keys.has('KeyH')
+    const cutter=sim.harbour.cutter
+    const cutterHorn=cutter.docked&&cutter.wait<4.78&&cutter.wait>3.547||sim.harbour.request===cutter&&bridge.phase==='open'&&bridge.elapsed<1.14
+    const engine=attenuation(ferry,82),blast=(ferry.landing&&ferry.wait<3.16&&ferry.wait>1.94)||
+      (bridge.phase==='open'&&bridge.elapsed<1.33)
+    set(this.shipHorn,sounding?.28:cutterHorn?.188*attenuation(cutter,112):blast?.216*engine:0)
+    set(this.shipHorn2,sounding?.147:cutterHorn?.111*attenuation(cutter,112):blast?.113*engine:0)
+    set(this.ferry,(p.deck?.cargo||p.deck?.cutter) ? .1+Math.abs(p.deck.speed)*.025:engine*(.122+ferry.speed*.073),p.deck?85+Math.abs(p.deck.speed)*7:94+ferry.speed*13)
     let cars=0,police=0
     for(const c of sim.cars)if(c.occupied&&!c.taken){
       const d=Math.hypot(p.x-c.x,p.z-c.z)

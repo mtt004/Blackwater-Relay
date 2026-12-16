@@ -1,3 +1,4 @@
+import {crossing} from './east.js'
 import {nearHull} from './marine.js'
 // Metres, kilograms and seconds. Local +Z is forward and +X is left.
 // Lengths follow the four body shapes in actors.js.
@@ -27,10 +28,22 @@ export function localize(a,v) {
 function solid(w,x,z,boats,vehicle,harbour) {
   if(!boats){
     const width=halfWidth(vehicle)
-    return harbour?.blocked(x,z,width)||w.solid(x,z,width)||(w.drivable?!w.drivable(x,z,max(1,width)):w.shore(x,z)<1)||w.obstacle?.(x,z,width-.045)
+    // A physical beach is driveable. Retain the abutments and the vertical
+    // quay walls as hard surfaces, including the raised road over a channel.
+    const coast=w.shore(x,z)<1&&!w.drivable?.(x,z,.04)
+    // The vertical rails guard the bridge deck. Underneath, the fairway
+    // remains open to motorboats and swimmers.
+    if(crossing(x,z,width)&&!crossing(x,z,-width-.29)&&w.shore(x,z)<1)return true
+    if(coast){
+      if(w.pier?.(x,z,width)||w.marineObstacle?.(x,z,width,false))return true
+      for(const q of harbour?.vessels||[])if(nearHull(q,x,z,width))return true
+      for(const a of harbour?.boats||[])if(hypot(x-a.x,z-a.z)<width+1.3)return true
+      return false
+    }
+    return harbour?.blocked(x,z,width)||w.solid(x,z,width) ||w.obstacle?.(x,z,width-.045)
   }
-  if(harbour&&nearHull(harbour.ferry,x,z,1.3))return true
-  if(w.shore(x,z)>-1.1||w.pier(x,z,1.26)||w.marineObstacle?.(x,z,1.26))return true
+  if(harbour)for(const vessel of harbour.vessels)if(nearHull(vessel,x,z,1.3))return true
+  if(w.shore(x,z)>(harbour?-.31:-1.1)||w.pier(x,z,1.26)||w.marineObstacle?.(x,z,1.26,!harbour))return true
   for(const o of boats)if(o!==vehicle&&(o.x-x)**2+(o.z-z)**2<2.8**2)return true
   for(const ship of w.moorings){
     const dx=x-ship.x,dz=z-ship.z
@@ -256,9 +269,9 @@ function resolvePair(sim,p,a,b,person){
 }
 
 export function resolveContacts(sim,p){
-  const foot=p.mode==='foot'&&!p.deck,driving=p.mode==='car'
+  const foot=p.mode==='foot'&&!p.deck&&!p.inside,driving=p.mode==='car'&&!p.vehicle?.hydro?.stalled
   // Sweep along X first to avoid SAT work on unrelated cars.
-  const cars=sim.cars.filter(c=>!c.taken&&c!==p.vehicle&&
+  const cars=sim.cars.filter(c=>!c.taken&&!c.hydro?.stalled&&c!==p.vehicle&&
     (c.impact||abs(c.x-p.x)<105&&abs(c.z-p.z)<105))
   cars.sort((a,b)=>a.x-b.x)
   const pairs=[]

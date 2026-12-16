@@ -1,4 +1,8 @@
+import {waterContact} from './disturbance.js'
+import {swell,waveHeight} from './ocean.js'
+export {waveHeight}
 import * as T from 'three'
+import {hullSize} from './marine.js'
 import {canvasMap} from './streets.js'
 import {bounds,clamp,random,shore,bareHeight as height} from './world.js'
 import {terrainStep} from './terrain.js'
@@ -38,7 +42,7 @@ function seabedData(world,w,h){
       }
     }
   }
-  // Soft contact around the docked freighters and the stone cutwaters.
+  // Soft contact around the stone cutwaters. Ship shadows move with their hulls.
   function occlude(x,z,rx,rz,shape){
     for(let j=Math.max(0,Math.floor((z-rz-top)/dz));j<h&&j<(z+rz-top)/dz;j++){
       for(let i=Math.max(0,Math.floor((x-rx-left)/dx));i<w&&i<(x+rx-left)/dx;i++){
@@ -50,14 +54,6 @@ function seabedData(world,w,h){
   }
   for(const b of world.bridges)for(const t of [-1,1]){
     occlude(b.x+t*b.pylon,b.z,19,27,(u,v)=>Math.hypot(Math.max(0,Math.abs(u)-5),Math.max(0,Math.abs(v)-13)))
-  }
-  for(const b of world.ships){
-    const length=b.depth*.5
-    occlude(b.x,b.z,26,length+14,(u,v)=>{
-      const t=v*b.side/length
-      const side=b.width*.5*(1-Math.max(0,-t-.86)*2.6-Math.max(0,t-.71)**2*10.7)
-      return Math.hypot(Math.max(0,Math.abs(u)-side),Math.max(0,Math.abs(v)-length))
-    })
   }
   return field
 }
@@ -117,21 +113,6 @@ function ripples(){
   return map
 }
 
-
-const swell=`
-  uniform float time,rain;
-  vec3 waves(vec2 p){
-    vec3 phase=vec3(dot(p,vec2(.52,.23)),dot(p,vec2(-.57,.84)),dot(p,vec2(1.21,-1.73)))+
-               vec3(1.21,1.74,2.58)*time;
-    vec3 s=sin(phase),c=cos(phase);
-    return vec3(dot(s,vec3(.071,.043,.014)),dot(c,vec3(.037,-.0245,.0169)),
-                dot(c,vec3(.0163,.036,-.0242)))*(1.+.74*rain);
-  }
-`
-export function waveHeight(x,z,t,rain){
-  return (.071*sin(x*.52+z*.23+t*1.21)+.043*sin(z*.84-x*.57+t*1.74)+
-    .014*sin(x*1.21-z*1.73+t*2.58))*(1+.74*rain)
-}
 
 const oceanVertex=`
   ${swell}
@@ -251,7 +232,118 @@ const oceanFragment=`
   }
 `
 
-function wake(scene,uniforms){
+// Restrict hull shadows and breaking bow waves to a narrow ribbon following
+// the actual waterline. One draw for every visible vessel combined. Far-away
+// ships consume no pixels and there is no shadow left at a vacant berth.
+const ribbonRows=58
+export function waterline(q){
+  const rows=[],L=q.depth*.5
+  for(const sign of [-1,1]){
+    for(let j=0;j<=ribbonRows;j++){
+      const t=j/ribbonRows*2-1,v=t*L
+      const beam=hullSize(q,v).beam
+      const cap=Math.sign(t)*Math.max(0,(Math.abs(t)-.81)/.19)**2
+      rows.push([sign*beam,v,sign,cap,t])
+    }
+    for(const end of [-1,1]){
+      const v=end*L,w=hullSize(q,v).beam
+      rows.push(null,[sign*w,v,sign,end,end],[0,v,0,end,end],null)
+    }
+  }
+  return rows
+}
+function waterlineLight(scene,uniforms){
+  const maxRows=(ribbonRows+10)*2*18
+  const position=new T.BufferAttribute(new Float32Array(maxRows*6),3).setUsage(T.DynamicDrawUsage)
+  const state=new T.BufferAttribute(new Float32Array(maxRows*6),3).setUsage(T.DynamicDrawUsage)
+  const index=new T.BufferAttribute(new Uint16Array(maxRows*6),1).setUsage(T.DynamicDrawUsage)
+  const geo=new T.BufferGeometry()
+  geo.setIndex(index);geo.setAttribute('position',position);geo.setAttribute('surface',state)
+  const material=new T.ShaderMaterial({uniforms,side:T.DoubleSide,transparent:true,depthWrite:false,
+    vertexShader:`
+      ${swell}
+      attribute vec3 surface;
+      varying vec3 current;
+      varying vec2 coord;
+      void main(){
+        current=surface;
+        coord=position.xz;
+        float blend=1.-smoothstep(36.,124.,length(coord-cameraPosition.xz));
+        float y=waves(coord).x*blend+.066;
+        gl_Position=projectionMatrix*viewMatrix*vec4(coord.x,y,coord.y,1.);
+      }`,
+    fragmentShader:`
+      varying vec3 current;
+      varying vec2 coord;
+      uniform float time,day;
+      uniform sampler2D normals;
+      void main(){
+        float d=max(0.,current.x);
+        float speed=abs(current.z);
+        float f=current.y*sign(current.z);
+        vec3 a=texture2D(normals,coord*.216+time*.027).xyz;
+        vec3 b=texture2D(normals,coord*.644-time*.038).xyz;
+        float spray=smoothstep(.16,.61,a.z*.69+b.z*.66);
+        float spread=.23+speed*(.91+1.45*smoothstep(.53,.92,f));
+        float shake=1.42*(a.y-.51)+.47*(b.x-.48);
+        float rim=1.-smoothstep(0.,spread,d+shake);
+        float shadow=(1.-smoothstep(.06,5.7,d+shake))*.57;
+        float foam=rim*(.092+speed*(.6+.41*abs(f)))*(.24+spray*.93);
+        float alpha=foam+shadow*(1.-foam);
+        vec3 light=vec3(.77,.94,.97)*(.16+.84*day);
+        vec3 wash=mix(vec3(.001,.014,.021)*(.35+.65*day),light,foam/max(.001,alpha));
+        gl_FragColor=vec4(wash,min(.94,alpha)*(1.-smoothstep(200.,428.,length(coord-cameraPosition.xz))));
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`})
+  material.forceSinglePass=true
+  const ribbon=new T.Mesh(geo,material)
+  ribbon.frustumCulled=false;ribbon.layers.set(1);ribbon.renderOrder=2
+  scene.add(ribbon)
+  const traces=Array.from({length:4},()=>({wake:wake(scene,uniforms,true)}))
+  const cache=new WeakMap()
+  return (focus,quality,ships,t)=>{
+    let count=0,n=0
+    const near=Math.min(430,quality.range+117)
+    for(const trace of traces)trace.visible=false
+    for(const q of ships){
+      const range=near+q.depth*.5
+      if((q.x-focus.x)**2+(q.z-focus.z)**2>range*range)continue
+      if(!cache.has(q))cache.set(q,waterline(q))
+      let previous=false
+      const speed=clamp(q.speed/10,-1,1)
+      for(const row of cache.get(q)){
+        if(!row){previous=false;continue}
+        const [x,z,dx,dz,f]=row
+        for(const d of [-.79,6.2]){
+          const u=x+dx*d,v=z+dz*d
+          position.setXYZ(n,q.x+u*q.c+v*q.s,0,q.z-u*q.s+v*q.c)
+          state.setXYZ(n++,d,f,speed)
+        }
+        if(previous){
+          index.array[count++]=n-4;index.array[count++]=n-2;index.array[count++]=n-1
+          index.array[count++]=n-4;index.array[count++]=n-1;index.array[count++]=n-3
+        }
+        previous=true
+      }
+      const trace=traces.find(a=>a.ship===q)||(Math.abs(q.speed)>.7&&traces.find(a=>!a.ship))
+      if(trace){trace.ship=q;trace.visible=true;trace.wake(q,t)}
+    }
+    for(const trace of traces)if(trace.ship&&(!trace.visible||Math.abs(trace.ship.speed)<.1&&trace.ship.docked)){
+      trace.ship=null;trace.wake(null,t,false)
+    }
+    ribbon.visible=count>0
+    if(!count)return
+    for(const attribute of [position,state,index]){
+      attribute.clearUpdateRanges()
+      attribute.addUpdateRange(0,attribute===index?count:n*3)
+      attribute.needsUpdate=true
+    }
+    geo.setDrawRange(0,count)
+  }
+}
+
+function wake(scene,uniforms,large=false){
   const count=98,cols=7
   const pos=new T.BufferAttribute(new Float32Array(cols*count*3),3).setUsage(T.DynamicDrawUsage)
   const coords=new T.BufferAttribute(new Float32Array(cols*count*3),3).setUsage(T.DynamicDrawUsage)
@@ -271,7 +363,7 @@ function wake(scene,uniforms){
       void main(){
         foam=churn;
         coord=position.xz;
-        vec3 world=vec3(coord.x,waves(coord).x+.046,coord.y);
+        vec3 world=vec3(coord.x,waves(coord).x*(1.-smoothstep(36.,124.,length(coord-cameraPosition.xz)))+.053,coord.y);
         gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
       }`,
     fragmentShader:`
@@ -295,28 +387,33 @@ function wake(scene,uniforms){
   const stream=new T.Mesh(geo,mat)
   stream.frustumCulled=false;stream.layers.set(1)
   scene.add(stream)
-  const samples=[]
-  return (p,t)=>{
+  const samples=[],lifetime=large?7.6:3.55
+  let previousShip
+  return (p,t,visible=true)=>{
+    if(!visible){samples.length=0;stream.visible=false;previousShip=null;return}
+    if(previousShip!==p)samples.length=0
+    previousShip=p
     const {speed,yaw}=p,prev=samples[0]
-    const moving=p.mode==='boat'&&Math.abs(speed)>.7
-    if(prev&&(t<prev.t||Math.hypot(prev.x-p.x,prev.z-p.z)>50))samples.length=0
-    while(samples.length&&t-samples.at(-1).t>3.55)samples.pop()
+    const wading=p.mode==='car'&&p.vehicle.hydro?.wet>.048&&p.vehicle.hydro.y>-1.08
+    const moving=(large||p.mode==='boat'||wading)&&Math.abs(speed)>.7
+    if(prev&&t<prev.t)samples.length=0
+    while(samples.length&&t-samples.at(-1).t>lifetime)samples.pop()
     if(moving&&(!samples.length||samples[0].t!==t)){
-      const s=sin(yaw),c=cos(yaw),d=Math.sign(speed)*1.22
+      const s=sin(yaw),c=cos(yaw),d=large?(p.ferry?p.dir:Math.sign(speed))*p.depth*.461:Math.sign(speed)*1.22
       const a={x:p.x-s*d,z:p.z-c*d,t,s,c,v:Math.min(1,Math.abs(speed)/9)}
       if(samples.length&&Math.hypot(samples[0].x-a.x,samples[0].z-a.z)>4)samples.length=0
-      if(samples.length>1&&Math.hypot(samples[1].x-a.x,samples[1].z-a.z)<.46)samples[0]=a
+      if(samples.length>1&&Math.hypot(samples[1].x-a.x,samples[1].z-a.z)<(large?1.89:.46))samples[0]=a
       else samples.unshift(a)
       if(samples.length>count)samples.pop()
     }
     stream.visible=samples.length>1
     if(!stream.visible)return
     for(let i=0;i<samples.length;i++){
-      const a=samples[i],age=t-a.t,spread=1.67+age*(1+a.v*1.13)
+      const a=samples[i],age=t-a.t,spread=(large?p.width*.53:1.67)+age*(1+a.v*1.13)
       for(let j=0;j<cols;j++){
         const u=j/3-1,x=a.x+a.c*u*spread,z=a.z-a.s*u*spread,k=i*cols+j
         pos.setXYZ(k,x,0,z)
-        coords.setXYZ(k,u,age,a.v*(1-age/3.55)*Math.min(1,(samples.length-i-1)/4))
+        coords.setXYZ(k,u,age,a.v*(1-age/lifetime)*Math.min(1,(samples.length-i-1)/4))
       }
     }
     pos.needsUpdate=coords.needsUpdate=true
@@ -325,8 +422,8 @@ function wake(scene,uniforms){
 }
 
 export function water(scene,world,lighting){
-  const shoreMap=coastline(world)
-  const uniforms={...lighting,normals:{value:ripples()},sand:{value:shoreMap.map},coast:{value:shoreMap.bounds},
+  const shoreMap=world.waterChart=coastline(world)
+  const uniforms={...lighting,normals:{value:world.seaTexture=ripples()},sand:{value:shoreMap.map},coast:{value:shoreMap.bounds},
     seabed:{value:texture('scree')},beach:{value:texture('beach')},hull:{value:new T.Vector4()},boatSpeed:{value:0}}
   const reflect=reflection(uniforms,true)
   // Stationary wave phases, densely tessellated in the first few metres.
@@ -341,13 +438,16 @@ export function water(scene,world,lighting){
   ocean.layers.set(1)
   ocean.frustumCulled=false
   scene.add(ocean)
-  const trail=wake(scene,uniforms)
+  const trail=wake(scene,uniforms),hulls=waterlineLight(scene,uniforms)
+  const contact=waterContact(scene,uniforms)
   return (renderer,camera,scene,focus,q,frame,game)=>{
     const boat=game.p.mode==='boat'?game.p:game.boats.reduce((a,b)=>
       Math.hypot(a.x-focus.x,a.z-focus.z)<Math.hypot(b.x-focus.x,b.z-focus.z)?a:b)
     uniforms.hull.value.set(boat.x,boat.z,sin(boat.yaw),cos(boat.yaw))
     uniforms.boatSpeed.value=boat.speed
+    hulls(focus,q,game.sim.harbour.vessels,game.sim.time)
     trail(game.p,game.sim.time)
+    contact(game,q,game.sim.time)
     reflect(renderer,camera,scene,focus,q,frame,game)
   }
 }

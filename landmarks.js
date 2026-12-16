@@ -110,7 +110,7 @@ function wheel({base,glow,mesh,glowing,add,material,deck:y}){
   const tint=[0xff6754,0xffc443,0x79e3d8,0xfff7da]
   for(let i=0;i<n;i++)pods.setColorAt(i,new T.Color(tint[i%4]))
   const matrix=new T.Matrix4()
-  return t=>{
+  return (t,ride)=>{
     // Each cabin pivots about the moving axle and hangs under gravity.
     const spin=t*.106
     rotor.rotation.z=rim.rotation.z=spin
@@ -118,6 +118,7 @@ function wheel({base,glow,mesh,glowing,add,material,deck:y}){
       const a=spin+i*TAU/n
       matrix.makeRotationZ(.025*sin(t*1.67+i)+.018*cos(a))
       matrix.setPosition(r*cos(a),axis+r*sin(a),0)
+      if(ride&&((ride.pod%n)+n)%n===i)matrix.makeScale(0,0,0)
       pods.setMatrixAt(i,matrix)
     }
     pods.instanceMatrix.needsUpdate=true
@@ -474,8 +475,8 @@ export function landmarks(scene,w){
     material.userData.dusk.value=1-T.MathUtils.smoothstep(game.daylight,.14,.57)
     illuminated.color.setScalar(.89+1.47*(1-(game?.daylight??1)))
     for(const {group,animate} of objects){
-      group.visible=(p.x-group.position.x)**2+(p.z-group.position.z)**2<(q.range+38)**2
-      if(group.visible&&animate)animate(time)
+      group.visible=(!p.inside||p.ride||p.inside.place.name!==group.name)&&(p.x-group.position.x)**2+(p.z-group.position.z)**2<(q.range+38)**2
+      if(group.visible&&animate)animate(time,p.ride)
     }
   }
 }

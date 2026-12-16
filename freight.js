@@ -1,3 +1,4 @@
+import {wheelhouse} from './wheelhouse.js'
 import {reflectable} from './reflection.js'
 import * as T from 'three'
 import {Masonry} from './districtMesh.js'
@@ -90,7 +91,7 @@ function warehouse(m,b,lod){
   m.wall(-5.82,D+.41,5.82,D+.41,h-2.81,1.6,white,b.name?65:57)
 }
 
-function gangway(m,q,lod){
+export function gangway(m,q,lod){
   const v=q.gangway,a=rampTop,b=rampEnd
   const point=(u,s,lift=0)=>[u,rampHeight(u)+lift,v+s*rampWidth]
   const strip=(s,t,h,color)=>m.quad(point(a,s,h),point(b,s,h),point(b,t,h),point(a,t,h),color,-2)
@@ -104,16 +105,27 @@ function gangway(m,q,lod){
       const u=a+(b-a)*i/8
       m.beam(point(u,k),point(u,k,railHeight),.069,cream,-2)
     }
+  }
+  if(!lod)for(let i=1;i<43;i++){
+    const u=a+(b-a)*i/43
+    m.beam(point(u,.884,.008),point(u,-.884,.008),.031,zinc,-2)
+  }
+}
+export function dockRig(m,q){
+  const b=rampEnd,v=q.gangway
+  for(const k of [-1,1]){
     m.box(b+.135,2.41,v+k*1.54,.24,3.04,.24,teal,-2)
     m.box(b+.13,5.41,v+k*1.54,.29,.24,.29,white,-4)
     m.box(b+.21,2.46,v+k*1.54,.41,.24,.43,iron,-2)
   }
   m.box(b+.13,4.99,v,.169,.53,3.34,teal)
-  m.wall(b+.221,v+1.64,b+.221,v-1.64,5.004,.49,white,61+q.design)
+  m.wall(b+.221,v+1.64,b+.221,v-1.64,5.004,.49,white,q.sign)
   m.wall(b+.039,v-1.64,b+.039,v+1.64,5.004,.49,white,70)
-  if(!lod)for(let i=1;i<43;i++){
-    const u=a+(b-a)*i/43
-    m.beam(point(u,.884,.008),point(u,-.884,.008),.031,zinc,-2)
+  for(const i of [-.66,.515]){
+    const z=i*q.depth*.5
+    m.beam([11,8.14,z],[20.6,2.99,z+11],.111,wood)
+    m.drum(20.6,2.33,z+11,.43,.76,.43,black,8)
+    m.drum(20.6,3.03,z+11,.64,.15,.64,cream,8)
   }
 }
 function deckFittings(m,q){
@@ -151,7 +163,6 @@ function hull(m,q,lod){
   const rand=random(seed),L=d*.5
   const color=[0x173a52,0x215150,0x354957,0x963927][design]
   const fore=cargoHull,yTop=cargoRise
-  if(lod<3)gangway(m,q,lod)
   for(const k of [-1,1]){
     const wall=(a,b,col,lo,hi)=>{
       const row=([t,beam],level)=>[k*w*.5*beam*(level<0?.866:1),level??yTop(t),t*L]
@@ -184,18 +195,12 @@ function hull(m,q,lod){
       }
     }
     const x=k*(w*.5+.061)
-    m.wall(x,k*12,x,-k*12,2.56,3.02,white,61+design)
+    m.wall(x,k*12,x,-k*12,2.56,3.02,white,q.sign??61+design)
     if(lod<3){
       for(let i=-7;i<=6;i++){
         const z=i*L*.103
         if(abs(z)>12)m.box(x,1.13,z,.104,5.14,.172,color)
         if(i%3===0)m.box(x,5.51,z,.16,.54,.96,iron)
-      }
-      if(k===1)for(const i of [-.66,.515]){
-        const z=i*L
-        m.beam([w/2-1,8.14,z],[20.6,2.99,z+11],.111,wood)
-        m.drum(20.6,2.33,z+11,.43,.76,.43,black,8)
-        m.drum(20.6,3.03,z+11,.64,.15,.64,cream,8)
       }
     }
   }
@@ -219,10 +224,8 @@ function hull(m,q,lod){
       m.box(k*2.03,y+1.39,z+s*9.033,1.29,1.31,.13,iron,-3)
     }
   }
-  m.box(0,H+6.93,z+2,22.41,3.85,15.1,cream,-1,true)
-  m.box(0,H+8.08,z+2,22.71,1.83,15.31,0x345466,-3)
+  wheelhouse(m,q,lod)
   m.box(0,H+10.69,z+2,23.81,.34,16.17,cream,-1,true)
-  if(lod<2)for(let i=-6;i<=6;i++)m.box(i*1.773,H+7.98,z+9.74,.178,2.15,.164,cream)
   m.box(0,H+11,z+.4,.413,8.88,.414,cream)
   for(let i=0;i<3;i++)m.box(0,H+13+2.78*i,z+1.06,11-i*3,.207,.372,zinc)
   m.box(0,H+19.81,z+.4,.58,.53,.58,red,-5)
@@ -298,6 +301,7 @@ function rail(m,x,y,z1,z2){
   for(let z=z1;z<z2;z+=2.27)m.box(x,y,z,.072,1.18,.072,safety)
 }
 function gantry(m,q,lod){
+  const start=m.position.length
   const main=q.seed%3===0?teal:q.seed%3===1?red:0x356386
   // Long-travel bogies, waterside portal and the machinery house.
   for(const k of [-1,1]){
@@ -352,6 +356,12 @@ function gantry(m,q,lod){
     for(const t of [-1,1])m.box(22.72,37.91,t*2.44,38.48,.112,.112,safety)
     for(const t of [-1,1])m.wall(-29.62-t*4.41,3.67*t,-29.62+t*4.41,3.67*t,34.47,1.61,white,57)
   }
+  // Extend the portal legs above the first brace so the vessel's mast
+  // and running lights clear the outboard crane when under way.
+  for(let i=start+1;i<m.position.length;i+=3){
+    const y=m.position[i]-q.base
+    m.position[i]+=11*min(1,max(0,(y-16)/14))
+  }
 }
 function trolleys(scene,world,mat){
   const cab=new Masonry()
@@ -379,17 +389,27 @@ function trolleys(scene,world,mat){
     scene.add(t)
     return {q,t,parts}
   })
-  return (p,quality,time)=>{
+  return (p,quality,time,traffic)=>{
+    let index=0
     for(const {q,t,parts:[car,wires,load]} of run){
+      const berth=(index++)>>1
       t.visible=(p.x-q.x)**2+(p.z-q.z)**2<(quality.range+234)**2
       if(!t.visible)continue
       const a=(time*.137+q.seed*.923)%(2*PI)
+      const worked=traffic.ships.some(ship=>ship.docked&&ship.design===berth&&!ship.helm)
+      if(!worked){
+        car.position.set(-9,42.57,0)
+        wires.position.copy(car.position);wires.scale.y=2.2;wires.rotation.z=0
+        load.visible=false
+        continue
+      }
+      load.visible=true
       const x=3.9+17.88*Math.tanh(1.65*cos(a))
       const length=4.79+max(0,cos(a))**6*3.3+max(0,-cos(a))**6*10.11
       const swing=sin(a*4.1)*.026
-      car.position.set(x,31.57,0)
+      car.position.set(x,42.57,0)
       wires.position.copy(car.position);wires.scale.y=length;wires.rotation.z=swing
-      load.position.set(x+sin(swing)*length,31.57-cos(swing)*length,0)
+      load.position.set(x+sin(swing)*length,42.57-cos(swing)*length,0)
     }
   }
 }
@@ -397,7 +417,6 @@ function trolleys(scene,world,mat){
 export function terminal(scene,w,material,register){
   for(const b of w.depots)register(b,136,'storage',warehouse)
   for(const b of w.yards)register(b,98,'cargo',terminalStack)
-  for(const b of w.ships)register(b,164,'ships',hull)
   for(const b of w.gantries)register(b,129,'cranes',gantry)
   for(const b of berths){
     const a=b.x-b.w,c=b.x+b.w,top=b.head,end=b.base

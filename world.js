@@ -290,6 +290,7 @@ export function makeWorld(){
     for(const end of [-1,1]){
       const x=b.x+end*b.pylon
       if(i===1){
+        register({x:b.x+end*b.gate,z:b.z+sign*7.467,width:.88,depth:.62,c:1,s:0})
         for(const dz of [7.94,12.78])register({x,z:b.z+sign*dz,width:8.65,depth:.85,s:0,c:1})
       }else register({x,z:b.z+sign*b.foot,width:4.45,depth:5.2,s:0,c:1})
     }
@@ -303,6 +304,7 @@ export function makeWorld(){
     if(!solid(x,z,3.3)&&clearOfRoads(x,z,5))
       tractors.push({x,z,yaw:b.yaw+1.16,seed:304+tractors.length})
   }
+  register({x:2698,z:-747,width:11.69,depth:10.636,c:1,s:0})
   const market=places.find(b=>b.type==='market')
   const courts=[market,...pavilions]
   const paving=new Map()

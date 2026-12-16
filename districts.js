@@ -1,3 +1,7 @@
+import {rescueService} from './rescueView.js'
+import {cargoView} from './fleetView.js'
+import {ferryService} from './ferry.js'
+import {liftingBridge} from './liftBridge.js'
 import {reflectable} from './reflection.js'
 import * as T from 'three'
 import {assembleBlock,partNames} from './blockGeometry.js'
@@ -12,10 +16,10 @@ const {hypot,floor,min,max}=Math
 // Spatial batches, with a separate long-range level for upper silhouettes.
 // Moving into the high-detail radius never removes the existing model until
 // the replacement is ready. Limit fresh CPU construction during fast drives.
-export function districts(scene,world){
+export function districts(scene,world,streets){
   const material=districtFinish(),batches=new Map()
   const register=(q,size,kind,generate)=>{
-    const i=floor(q.x/size),j=floor(q.z/size),key=kind+'/'+i+'/'+j
+    const i=floor(q.x/size),j=floor(q.z/size),key=q.name&&world.places.some(p=>p.name===q.name)?'site/'+q.name:kind+'/'+i+'/'+j
     if(!batches.has(key))batches.set(key,{
       x:(i+.5)*size,z:(j+.5)*size,radius:size*.71,kind,key,lots:[],models:[],active:4,maxHeight:0
     })
@@ -28,6 +32,10 @@ export function districts(scene,world){
   let order=0
   registerFarms(world,register)
   const handling=terminal(scene,world,material,register)
+  const fleet=cargoView(scene,material)
+  const rescue=rescueService(scene,material)
+  const ferry=ferryService(scene,material)
+  const lift=liftingBridge(scene,streets,material)
   const blades=windmills(scene,world,material)
   for(const b of world.bridges)register({...b,base:0,height:66},208,'bridge',bridge)
   for(let i=0;i<8;i++){
@@ -49,7 +57,7 @@ export function districts(scene,world){
     block.models[lod]=mesh
     return mesh
   }
-  let lastX=Infinity,lastZ=Infinity,preset,catchup=false
+  let lastSite=null,lastX=Infinity,lastZ=Infinity,preset,catchup=false
   const sets=[...batches.values()]
   function drop(b,lod){
     const mesh=b.models[lod]
@@ -69,16 +77,22 @@ export function districts(scene,world){
     if(lod<4&&!b.models[lod])stream.request(code(b,lod),{block:b.lots,lod},rank)
   }
   function update(p,q,t,game){
+    fleet(p,q,t,game.sim)
+    ferry(p,q,game.sim.harbour.ferry)
+    rescue(p,q,t,game.sim.harbour.cutter)
+    lift(p,q,t,game.sim.harbour.bridge)
     blades(p,q,t)
-    handling(p,q,t)
+    handling(p,q,t,game.sim.harbour)
     const distance=hypot(lastX-p.x,lastZ-p.z)
-    if(distance<3.2&&preset===q&&!catchup)return
+    const site=p.inside?.place.name
+    if(lastSite===site&&distance<3.2&&preset===q&&!catchup)return
+    lastSite=site
     const instant=distance>154||!preset
     lastX=p.x;lastZ=p.z;preset=q;catchup=false
     const pending=[]
     for(const b of sets){
       const d=hypot(b.x-p.x,b.z-p.z)
-      const next=desired(b,d,q,b.active)
+      const next=site&&b.key==='site/'+site?4:desired(b,d,q,b.active)
       if(next===b.active){
         if(next>0&&d<q.range*1.5+b.radius+50){
           const ahead=desired(b,d-34,q,b.active)

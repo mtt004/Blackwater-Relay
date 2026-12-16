@@ -1,3 +1,4 @@
+import {cellKey} from './islandLife.js'
 import * as T from 'three'
 import {plant} from './plants.js'
 import {landMask} from './landuse.js'
@@ -17,7 +18,7 @@ export function crops(scene,materials,w){
   mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
   const dummy=new T.Object3D(),tone=new T.Color(),cache=new Map()
   const grid=landMask(w).image
-  let ctx,lastX=Infinity,lastZ=Infinity,previous=0
+  let ctx,lastX=Infinity,lastZ=Infinity,previous=0,revision=-1
   function sample(i,j){
     const tileKey=i*1000+j
     if(cache.has(tileKey))return cache.get(tileKey)
@@ -50,7 +51,8 @@ export function crops(scene,materials,w){
   }
   scene.add(mesh)
   return(p,range)=>{
-    if((lastX-p.x)**2+(lastZ-p.z)**2<3.6**2&&previous===range)return
+    if((lastX-p.x)**2+(lastZ-p.z)**2<3.6**2&&previous===range&&revision===w.cutRevision)return
+    revision=w.cutRevision
     lastX=p.x;lastZ=p.z;previous=range
     if(p.x<1170||p.x>4140||p.z> -493||p.z< -2030){
       mesh.visible=false
@@ -79,6 +81,12 @@ export function crops(scene,materials,w){
       const n=min(tile.n,capacity-mesh.count)
       mesh.instanceMatrix.array.set(tile.matrix.subarray(0,16*n),mesh.count*16)
       mesh.instanceColor.array.set(tile.color.subarray(0,3*n),mesh.count*3)
+      if(w.cutRows?.size){
+        const values=mesh.instanceMatrix.array
+        for(let k=mesh.count*16;k<(mesh.count+n)*16;k+=16){
+          if(w.cutRows.has(cellKey(values[k+12],values[k+14])))values[k+5]*=.103
+        }
+      }
       mesh.count+=n
     }
     mesh.visible=mesh.count>0

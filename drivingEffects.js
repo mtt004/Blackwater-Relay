@@ -143,6 +143,11 @@ export function drivingEffects(scene){
   function trace(game,a,y,d,q){
     const speed=abs(a.speed),boat=a.kind==='boat',own=a===game.p.vehicle
     if(!own&&(d>(q.mirror?53:33)||!a.occupied))return
+    if(!boat&&a.hydro?.wet>.023){
+      if(a.hydro.y> -1.04&&speed>1.13)emit(a,0,speed,Math.min(1,speed*.18),3,q.mirror)
+      else past.delete(a)
+      return
+    }
     const dust=!boat&&own&&game.p.offroad
     const mist=game.wetness*smoothstep(speed,3.5,18)
     const smoke=(a.skid||0)*smoothstep(speed,3.5,13)

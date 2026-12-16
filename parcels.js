@@ -205,8 +205,8 @@ export function easternParcels(context){
       yards.push(q)
     }
   }
-  function marineObstacle(x,z,r=.2){
-    if(dockAt(x,z,r)||ships.some(q=>nearHull(q,x,z,r)))return true
+  function marineObstacle(x,z,r=.2,moored=true){
+    if(dockAt(x,z,r)||moored&&ships.some(q=>nearHull(q,x,z,r)))return true
     for(const b of marine){
       const dz=abs(z-b.z)
       if(dz>b.depth*.5+r)continue
