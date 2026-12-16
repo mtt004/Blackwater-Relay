@@ -13,7 +13,10 @@ test('Every junction is reachable and road surfaces stay above water',()=>{
   }
   assert.equal(seen.size,world.nodes.length)
   for(const r of world.roads)for(const p of r.points){
-    assert.ok(world.shore(p.x,p.z)>r.width/2)
+    if(r.bridge){
+      assert.ok(world.height(p.x,p.z)>7)
+      assert.ok(world.drivable(p.x,p.z,r.width/2))
+    }else assert.ok(world.shore(p.x,p.z)>r.width/2)
     assert.equal(world.solid(p.x,p.z,r.width/2),false)
   }
 })

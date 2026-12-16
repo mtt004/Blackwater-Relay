@@ -65,7 +65,19 @@ label{display:flex;align-items:center;gap:8px}
 #mapBody{display:grid;grid-template-columns:minmax(0,1fr) minmax(267px,29%);gap:24px;margin-top:20px}
 #map .section{margin-top:12px;padding-top:12px}
 #map .section:first-child{margin-top:0}
-#travel{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+#travel{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
+#travel .spot{font-size:12px;padding:8px 3px}
+#travel .destination{grid-row:1;color:#ffe4a8;border-color:#f1c87761;background:#f6bf6017}
+#travel button:first-child{grid-column:span 1}
+#atlas{touch-action:none}
+.chartBar{display:flex;align-items:center;gap:6px;color:#bed1d1;font-size:12px;margin-top:7px}
+.chartBar button{border:1px solid var(--line);border-radius:4px;color:var(--paper);padding:5px 9px}
+.chartBar span{margin-right:auto}
+#map aside{max-height:70vh;overflow:auto;scrollbar-width:thin;padding-right:6px}
+#map #guide{font-size:12px}
+#map #guide button{font-size:12px}
+#map #mapBody{gap:17px}
+@media(max-width:880px){#map aside{max-height:none}}
 .spot{font-size:13px;padding:7px 9px}
 #routes{display:grid;gap:5px}
 #routes button{text-align:left}
@@ -114,7 +126,7 @@ select{background:#143946;border:1px solid #ffffff66;color:var(--paper);padding:
 <div><h1>Porto<span>Lucente</span></h1>
 <div class="actions"><button id="start" class="action">Start exploring <b>→</b></button><button class="ghost" id="settings">Settings</button></div>
 </div>
-<footer><div><kbd>Enter</kbd> Play &emsp; <kbd>M</kbd> City map</div><div id="chosen"></div></footer>
+<footer><div><kbd>Enter</kbd> Play &emsp; <kbd>M</kbd> Map &amp; travel</div><div id="chosen"></div></footer>
 </section>
 <section id="hud" hidden>
 <div id="free"><div id="conditions"></div><div id="nav"></div><div id="chain"></div></div>
@@ -150,9 +162,10 @@ select{background:#143946;border:1px solid #ffffff66;color:var(--paper);padding:
 <div class="row section"><button class="ghost" id="openMap">City map</button><button id="home" class="ghost">Title screen</button></div>
 </div></section>
 <section id="map" class="overlay" hidden>
-<div class="panel"><div class="row"><h2>Porto Lucente</h2><button class="action" id="closeMap">Close <b>×</b></button></div>
+<div class="panel"><div class="row"><h2>Regional map</h2><button class="action" id="closeMap">Close <b>×</b></button></div>
 <div id="mapBody">
-<div><canvas id="atlas" width="1620" height="1080" aria-label="Road map. Select a destination to navigate."></canvas>
+<div><canvas id="atlas" width="2016" height="936" aria-label="Road map. Select a destination to navigate."></canvas>
+<div class="chartBar"><span>Scroll to zoom · Drag to pan</span><button id="zoomOut" aria-label="Zoom out">−</button><button id="zoomIn" aria-label="Zoom in">+</button><button id="locate">Find me</button><button id="fit">Full map</button></div>
 <div id="guide"></div></div>
 <aside>
 <div class="caps section" id="mapText"></div><div id="travel"></div>

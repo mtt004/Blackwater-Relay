@@ -180,5 +180,6 @@ test('Crossing centres drop both kerbs and leave a protected setback behind the 
     assert.equal(w.solid(signal.x,signal.z,.42),false)
     signals.push(signal)
   }
-  assert.equal(signals.length,270)
+  assert.equal(signals.length,[...degree.values()].filter(n=>n>=3).reduce((a,b)=>a+b,0))
+  assert.ok(signals.length>=545)
 })

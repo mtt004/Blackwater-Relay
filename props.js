@@ -1,4 +1,7 @@
+import {reflectable} from './reflection.js'
 import * as T from 'three'
+import {addFields} from './farmstead.js'
+import {crops} from './crops.js'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import {random,height,shore,beachLine} from './world.js'
 import {canvasMap} from './streets.js'
@@ -241,6 +244,7 @@ export function streetLife(scene,w,sim){
   w.benches=[]
   w.signals=signals
   const plants=plantMaterials()
+  const cropRows=crops(scene,plants,w)
   const mat=new T.MeshLambertMaterial({map:plants.map,vertexColors:true,side:T.DoubleSide})
   const dummy=new T.Object3D()
   const obstacles=new Map()
@@ -269,7 +273,7 @@ export function streetLife(scene,w,sim){
     ;(items[type]??=[]).push({x,z,m:dummy.matrix.clone()})
     if(type==='bench')w.benches.push({x,z,yaw,y:y+.618,
       approach:{x:x+1.055*sin(yaw),z:z+1.055*cos(yaw)}})
-    const r=({fir:.23,limestone:1.85,vine:.81,palm:.21,pine:.21,cypress:.24,lighthouse:3.85,pot:.43,bench:.6,lamp:.09,signal:.13,shade:.56,beach:.18,coral:.18,furled:.18,crane:3})[type]
+    const r=({fir:.23,oak:.33,limestone:1.85,vine:.81,palm:.21,pine:.21,cypress:.24,lighthouse:3.85,pot:.43,bench:.6,lamp:.09,signal:.13,shade:.56,beach:.18,coral:.18,furled:.18,crane:3})[type]
     if(type==='cargo'||type==='freight'){
       for(const dz of [-1.85,0,1.85])obstacle(x,z+dz,1.24)
     }
@@ -309,8 +313,8 @@ export function streetLife(scene,w,sim){
         const index=Math.round((d-15)/(style==='shop'?12:18))
         const angle=p.yaw-PI/2*side
         if(road.rural&&w.clearOfRoads(x,z,.42))place('marker',x,z,p.yaw,1,floorAt(w,x,z).y)
-        const kind=index%3===1?'lamp':style==='coast'||style==='shop'?'palm':style==='villa'?'cypress':'pine'
-        if(!road.rural&&(style!=='port'||kind==='lamp')){
+        const kind=index%3===1?'lamp':road.zone?'oak':style==='coast'||style==='shop'?'palm':style==='villa'?'cypress':'pine'
+        if(!road.rural&&(!['port','bridge','dock'].includes(style)||kind==='lamp'&&!road.bridge)){
           const rotation=kind==='lamp'?angle:rand()*tau,scale=.83+rand()*.27
           if(w.clearOfRoads(x,z,.47)&&!w.obstacle(x,z,.56))place(kind,x,z,rotation,scale,height(x,z)+.09)
         }
@@ -327,7 +331,7 @@ export function streetLife(scene,w,sim){
               place('limit'+road.limit,u,v,next.yaw+(side===1?0:PI),1,floorAt(w,u,v).y)
           }
         }
-        if(!road.rural&&(index%3===2||style==='shop')){
+        if(!road.rural&&!road.bridge&&style!=='dock'&&(index%3===2||style==='shop')){
           const q=points.find(v=>v.d>p.d+4)
           if(q){
             const [u,v]=at(q,h+.86)
@@ -355,6 +359,7 @@ export function streetLife(scene,w,sim){
     }else place(rand()<.3?'cypress':'pine',x,z,rand()*tau,.64+rand()*.86)
   }
   const open=(x,z,r)=>{
+    if(x>1400&&w.tractors.some(t=>(t.x-x)**2+(t.z-z)**2<(5.8+r)**2))return false
     if(shore(x,z)<r+2||w.solid(x,z,r)||w.pier(x,z,r+2)||w.obstacle(x,z,r))return false
     if(w.places.some(a=>(a.x-x)**2+(a.z-z)**2<(a.r+3+r)**2))return false
     const n=w.nearest(x,z)
@@ -409,6 +414,7 @@ export function streetLife(scene,w,sim){
     }
   }
   const coast=seafront(scene,w,place)
+  w.farmLife=addFields(w,place,obstacle,open)
   const plaza=w.places.find(a=>a.type==='market')
   for(const s of [-1,1]){
     const set=(kind,u,v,yaw=0)=>{
@@ -488,7 +494,7 @@ export function streetLife(scene,w,sim){
     new T.MeshLambertMaterial({map:grilleMap}),120)
   grille.frustumCulled=false;grille.receiveShadow=true
   scene.add(grille)
-  const contact={palm:[2,2],fir:[5.6,5.6],pine:[4.9,4.9],cypress:[2.8,2.8],vine:[5.6,2.4],pot:[1.56,1.56],
+  const contact={palm:[2,2],oak:[6.7,6.7],hedge:[3.3,3.3],fir:[5.6,5.6],pine:[4.9,4.9],cypress:[2.8,2.8],vine:[5.6,2.4],pot:[1.56,1.56],
     limestone:[7.5,6.9],lamp:[1,1],bench:[3.66,1.54],signal:[.93,.93],shade:[3.67,3],beach:[5,4],coral:[5,4],furled:[5,4],scrub:[2.34,2.34]}
   const transform=new T.Object3D()
   function contactAt(obj,kind){
@@ -499,7 +505,7 @@ export function streetLife(scene,w,sim){
     const yaw=Math.atan2(m.elements[8],m.elements[0])
     transform.position.set(x,y+.027,z)
     slope(transform,x,z,yaw)
-    if(sidewalk&&edge>.67&&edge<3&&['palm','pine','cypress'].includes(kind)){
+    if(sidewalk&&edge>.67&&edge<3&&['palm','pine','cypress','oak'].includes(kind)){
       transform.position.y-=.013
       transform.scale.setScalar(1)
       transform.updateMatrix()
@@ -531,6 +537,8 @@ export function streetLife(scene,w,sim){
       mesh.receiveShadow=true
       if(plantKind)mesh.customDepthMaterial=plants.depth
       mesh.frustumCulled=false
+      if(!low&&['lamp','signal','lighthouse','crane','pier','campanile','palm','pine','oak'].includes(kind))
+        reflectable(mesh,!plantKind||!far)
       mesh.name=kind+(far?' distant':'')
       scene.add(mesh)
       return mesh
@@ -555,8 +563,8 @@ export function streetLife(scene,w,sim){
   })
   const lamps=new T.InstancedMesh(new T.PlaneGeometry(3.1,3.1),
     new T.MeshBasicMaterial({map:glow,transparent:true,depthWrite:false,blending:T.AdditiveBlending}),items.lamp.length)
-  lamps.frustumCulled=false;scene.add(lamps)
-  bulbs.frustumCulled=false;scene.add(bulbs)
+  lamps.frustumCulled=false;scene.add(reflectable(lamps))
+  bulbs.frustumCulled=false;scene.add(reflectable(bulbs))
   const ships=new T.InstancedMesh(model('sloop'),mat,w.moorings.length)
   ships.frustumCulled=false;ships.castShadow=ships.receiveShadow=true
   const wing=new T.BufferGeometry()
@@ -566,7 +574,7 @@ export function streetLife(scene,w,sim){
   ],3))
   const gulls=new T.InstancedMesh(wing,new T.MeshBasicMaterial({color:0xf5f2e9,side:T.DoubleSide}),60)
   gulls.frustumCulled=false
-  scene.add(ships,gulls)
+  scene.add(reflectable(ships,false),gulls)
   const green=new T.Color(0x23ff7c),red=new T.Color(0xff3012),yellow=new T.Color(0xffaf16)
   const frustum=new T.Frustum(),view=new T.Matrix4(),sphere=new T.Sphere()
   return (p,camera,range,daylight)=>{
@@ -600,6 +608,7 @@ export function streetLife(scene,w,sim){
     lamps.count=0
     lamps.material.opacity=1-T.MathUtils.smoothstep(daylight,.14,.57)
     plants.clock.value=t
+    cropRows(p,range)
     shade.count=grille.count=0
     const detail=Math.min(range*.27,112)
     for(const {near,distant,kind,plantKind,low,cells} of batches){

@@ -1,17 +1,16 @@
 import * as T from 'three'
 import {canvasMap} from './streets.js'
-import {bounds,clamp,random,shore,height} from './world.js'
+import {bounds,clamp,random,shore,bareHeight as height} from './world.js'
 import {terrainStep} from './terrain.js'
-import {texture} from './assets.js'
+import {texture,coastData} from './assets.js'
 import {skyLight} from './weather.js'
 import {reflection} from './reflection.js'
 const {sin,cos,PI}=Math
 
 // A small signed-distance lookup follows the actual coast, including new
 // coves. Only the first 70 m offshore need depth-dependent colour and foam.
-export function coastline(world){
+function seabedData(world,w,h){
   const {left,right,top,bottom}=bounds
-  const w=1+(right-left)/terrainStep,h=1+(bottom-top)/terrainStep
   // Grid-aligned samples let surf follow the actual two triangles under
   // each wave. Pack near-shore ground elevation at millimetre precision.
   const field=new Uint8Array(4*w*h)
@@ -39,6 +38,33 @@ export function coastline(world){
       }
     }
   }
+  // Soft contact around the docked freighters and the stone cutwaters.
+  function occlude(x,z,rx,rz,shape){
+    for(let j=Math.max(0,Math.floor((z-rz-top)/dz));j<h&&j<(z+rz-top)/dz;j++){
+      for(let i=Math.max(0,Math.floor((x-rx-left)/dx));i<w&&i<(x+rx-left)/dx;i++){
+        const d=shape(left+i*dx-x,top+j*dz-z)
+        const k=(j*w+i)*4+1
+        field[k]=Math.max(field[k],Math.round(236*Math.exp(-d*d/19)))
+      }
+    }
+  }
+  for(const b of world.bridges)for(const t of [-1,1]){
+    occlude(b.x+t*b.pylon,b.z,19,27,(u,v)=>Math.hypot(Math.max(0,Math.abs(u)-5),Math.max(0,Math.abs(v)-13)))
+  }
+  for(const b of world.ships){
+    const length=b.depth*.5
+    occlude(b.x,b.z,26,length+14,(u,v)=>{
+      const t=v*b.side/length
+      const side=b.width*.5*(1-Math.max(0,-t-.86)*2.6-Math.max(0,t-.71)**2*10.7)
+      return Math.hypot(Math.max(0,Math.abs(u)-side),Math.max(0,Math.abs(v)-length))
+    })
+  }
+  return field
+}
+export function coastline(world,packed=coastData){
+  const {left,right,top,bottom}=bounds,dx=terrainStep,dz=terrainStep
+  const w=1+(right-left)/dx,h=1+(bottom-top)/dz
+  const field=packed?.length===4*w*h?packed:seabedData(world,w,h)
   const map=new T.DataTexture(field,w,h,T.RGBAFormat)
   map.magFilter=map.minFilter=T.LinearFilter
   map.needsUpdate=true
@@ -309,6 +335,9 @@ export function water(scene,world,lighting){
   const spread=u=>24*u+153*u**3+4570*u**13
   for(let i=0;i<p.count;i++)p.setXYZ(i,spread(p.getX(i)),0,spread(p.getZ(i)))
   const ocean=new T.Mesh(grid,new T.ShaderMaterial({uniforms,vertexShader:oceanVertex,fragmentShader:oceanFragment}))
+  // Opaque shorelines and buildings reject hidden fragments before the
+  // expensive foam, reflection and refraction shader runs.
+  ocean.renderOrder=21
   ocean.layers.set(1)
   ocean.frustumCulled=false
   scene.add(ocean)

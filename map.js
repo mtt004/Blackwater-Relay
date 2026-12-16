@@ -1,6 +1,7 @@
 import {district,shore,bounds,height,clamp} from './world.js'
 import {dist} from './play.js'
 import {images} from './assets.js'
+import {fields} from './landuse.js'
 const tau=2*Math.PI
 const {left,right,top,bottom}=bounds
 // Paint the relief in a single bitmap. A four-metre sample matches the
@@ -30,19 +31,33 @@ export function relief(width,heightPx){
 }
 export function cartography(game,mini,atlas){
   const w=game.world,chart=document.createElement('canvas')
-  chart.width=right-left;chart.height=bottom-top
-  atlas.width=chart.width/2;atlas.height=chart.height/2
-  const ctx=chart.getContext('2d')
+  const width=right-left,depth=bottom-top
+  const precision=.5
+  chart.width=width*precision;chart.height=depth*precision
+  atlas.width=width/3;atlas.height=depth/3
+  const ctx=chart.getContext('2d',{alpha:false})
+  ctx.scale(precision,precision)
   ctx.translate(-left,-top)
-  ctx.drawImage(images.relief||relief(chart.width,chart.height),left,top,chart.width,chart.height)
+  ctx.drawImage(images.relief||relief(width,depth),left,top,width,depth)
+  for(const a of fields()){
+    ctx.fillStyle=['','#cda5538c','#92a66f8c','#ba745889','#f4ca5e91','#c09a639c','#51855aa3','#e6b36d99'][a.type]
+    ctx.beginPath()
+    for(const [x,z] of a.points)ctx.lineTo(x,z)
+    ctx.closePath();ctx.fill()
+  }
   ctx.fillStyle='#b8ae99'
-  for(const b of [...w.lots,...w.pavilions]){
+  for(const b of [...w.lots,...w.pavilions,...w.city,...w.depots,...w.farms,...w.yards,...w.ships,...w.green]){
+    ctx.fillStyle=b.style==='metro'?(b.height>68?'#d7c39f':'#a3a397'):
+      b.style==='stack'?'#bb826d':b.style==='farm'?'#f6cd89':b.style==='depot'?'#c6b2a5':
+      b.side?'#abc3c4':b.style||b.type?'#b8ae99':'#4a774a'
     ctx.save();ctx.translate(b.x,b.z);ctx.rotate(-b.yaw)
     ctx.fillRect(-b.width/2,-b.depth/2,b.width,b.depth);ctx.restore()
   }
   ctx.lineJoin=ctx.lineCap='round'
   for(const outline of [true,false])for(const r of w.roads){
     ctx.strokeStyle=outline?'#526b63':r.style==='shop'?'#ffca77':r.style==='track'?'#ffc1a7':'#f4e9cf'
+    if(r.bridge)ctx.strokeStyle=outline?'#173944':'#efb358'
+    if(r.zone==='city'||r.zone==='bypass')ctx.strokeStyle=outline?'#526b63':'#ffda92'
     ctx.lineWidth=r.width+(outline?3:0)
     ctx.beginPath()
     for(const p of r.points)ctx.lineTo(p.x,p.z)
@@ -50,18 +65,54 @@ export function cartography(game,mini,atlas){
   }
   ctx.fillStyle='#fff1cc'
   for(const d of w.docks)ctx.fillRect(d.x-4,d.z-28,8,56)
+  let zoom=1,midX=(left+right)/2,midZ=(top+bottom)/2
+  function frame(x,z,f){
+    zoom=clamp(f,1,6)
+    midX=clamp(x,left+width/(2*zoom),right-width/(2*zoom))
+    midZ=clamp(z,top+depth/(2*zoom),bottom-depth/(2*zoom))
+    draw(true)
+  }
+  function pointer(e){
+    const r=atlas.getBoundingClientRect()
+    return {x:midX+((e.clientX-r.left)/r.width-.5)*width/zoom,
+      z:midZ+((e.clientY-r.top)/r.height-.5)*depth/zoom}
+  }
+  let drag,panned=false
+  atlas.onpointerdown=e=>{
+    drag={x:e.clientX,y:e.clientY,u:midX,v:midZ}
+    panned=false
+    atlas.setPointerCapture(e.pointerId)
+  }
+  atlas.onpointermove=e=>{
+    if(!drag)return
+    const dx=e.clientX-drag.x,dy=e.clientY-drag.y
+    if(!panned&&Math.hypot(dx,dy)<4)return
+    panned=true
+    const r=atlas.getBoundingClientRect()
+    frame(drag.u-dx*width/(r.width*zoom),drag.v-dy*depth/(r.height*zoom),zoom)
+  }
+  atlas.onpointercancel=atlas.onpointerup=()=>{drag=null}
+  atlas.onwheel=e=>{
+    e.preventDefault()
+    const p=pointer(e),f=clamp(zoom*Math.exp(-e.deltaY*.0025),1,6)
+    frame(p.x+(midX-p.x)*zoom/f,p.z+(midZ-p.z)*zoom/f,f)
+  }
+  for(const [id,f] of [['zoomIn',1.6],['zoomOut',1/1.6],['fit',0]])
+    document.getElementById(id).onclick=()=>frame(midX,midZ,zoom*f)
+  document.getElementById('locate').onclick=()=>frame(game.p.x,game.p.z,4)
   function draw(full){
     const {p,boats,sim,tour}=game
     const canvas=full?atlas:mini,g=canvas.getContext('2d')
-    const scale=full?.5:sim.stars?Math.min(1.24,143/Math.max(100,sim.searchRadius)):clamp(1.92-Math.abs(p.speed)*.033,.77,1.92)
-    const x=full?-left*scale:190-p.x*scale,y=full?-top*scale:190-p.z*scale
+    const scale=full?zoom/3:sim.stars?Math.min(1.24,143/Math.max(100,sim.searchRadius)):clamp(1.92-Math.abs(p.speed)*.033,.77,1.92)
+    const x=full?atlas.width/2-midX*scale:190-p.x*scale,y=full?atlas.height/2-midZ*scale:190-p.z*scale
     const pos=a=>[x+a.x*scale,y+a.z*scale]
     const edge=a=>{
       const [u,v]=pos(a),m=full?1:Math.min(1,159/Math.max(1,Math.hypot(u-190,v-190)))
       return [190+(u-190)*m,190+(v-190)*m]
     }
     g.fillStyle='#245365';g.fillRect(0,0,canvas.width,canvas.height)
-    g.drawImage(chart,x+left*scale,y+top*scale,chart.width*scale,chart.height*scale)
+    g.drawImage(chart,(-x/scale-left)*precision,(-y/scale-top)*precision,
+      canvas.width/scale*precision,canvas.height/scale*precision,0,0,canvas.width,canvas.height)
     g.textAlign='center';g.lineJoin='round'
     function dot(u,v,r,c,outline,width=3){
       g.beginPath();g.arc(u,v,r,0,tau)
@@ -74,9 +125,22 @@ export function cartography(game,mini,atlas){
       g.fillStyle=color;g.fillText(txt,u,v)
     }
     if(full){
-      for(let [u,v] of [[-435,1],[-131,-159],[411,-14],[-100,146],[-199,257],
-        [-981,74],[-1132,-340],[-680,-668],[-597,-1034],[93,-1049],[939,-632],[1074,47]]){
-        label(district(u,v).toUpperCase(),x+u*scale,y+v*scale,25,'#fffaea')
+      const labels=zoom<1.79?[
+        [-946,61,'RIVA D’ORO'],[-950,-650,'VALLE DEI VINI'],[22,-76,'PORTO LUCENTE'],
+        [38,-969,'PASSO DEL FALCO'],[925,-379,'BORGO ANTICO'],[1446,149,'OYSTER BAY'],
+        [2376,-1524,'ALDER VALE'],[2138,-429,'WEST END'],[2749,-928,'KINGSHAVEN'],
+        [3004,-67,'MERIDIAN'],[3750,-481,'PORT STERLING'],[3393,-1403,'BLACKTHORN DOWNS']
+      ]:[[-435,1],[-131,-159],[411,-14],[-100,146],[-199,257],[-981,74],[-1132,-340],
+        [-680,-668],[-597,-1034],[93,-1049],[939,-632],[1074,47],[1611,-629],[1690,70],
+        [2163,-389],[2047,-33],[2373,-895],[2768,-947],[3008,-467],[2905,-46],[3767,-416],
+        [2033,-1240],[1561,-1180],[3497,-1489],[2674,-250,'R. ALDER']]
+      for(const [u,v,txt] of labels){
+        const name=txt||district(u,v).toUpperCase().replace('KINGSHAVEN · ','')
+        const cx=x+u*scale,cy=y+v*scale,sz=zoom<1.79?26:24
+        g.font='700 '+sz+'px Segoe UI, Arial'
+        const margin=g.measureText(name).width*.5+8
+        if(cx>margin&&cx<atlas.width-margin&&cy>sz&&cy<atlas.height-7)
+          label(name,cx,cy,sz,'#fffaea')
       }
     }
     if(sim.stars&&sim.searchCenter){
@@ -117,7 +181,7 @@ export function cartography(game,mini,atlas){
       label('⚓︎',u,v+(full?10:7),full?30:20,'#fff4cb')
     }
     if(tour.target)dot(...edge(tour.target),11,'#1ddfe2','#04394b',5)
-    label('N',full?1560:190,full?70:40,full?32:22,'white')
+    label('N',full?atlas.width-54:190,full?62:40,full?32:22,'white')
     g.save()
     g.translate(...pos(p));g.rotate(-p.yaw)
     g.beginPath();g.moveTo(0,19);g.lineTo(-13,-13);g.lineTo(0,-8);g.lineTo(13,-13);g.closePath()
@@ -135,9 +199,9 @@ export function cartography(game,mini,atlas){
     }
   }
   atlas.onclick=e=>{
-    const r=atlas.getBoundingClientRect()
-    const pin={x:left+(e.clientX-r.left)*chart.width/r.width,z:top+(e.clientY-r.top)*chart.height/r.height}
-    const place=w.places.find(a=>dist(a,pin)<46)
+    if(panned)return
+    const pin=pointer(e)
+    const place=w.places.find(a=>dist(a,pin)<55/zoom)
     if(place)Object.assign(pin,w.nearest(place.x,place.z).point)
     if(game.tour.run||game.tour.pin&&dist(pin,game.tour.pin)<40)game.tour.cancel()
     else game.tour.waypoint(pin)

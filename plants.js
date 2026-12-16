@@ -7,7 +7,7 @@ const {sin,cos,PI}=Math
 const V=(x,y,z)=>new T.Vector3(x,y,z)
 const radial=(a,r,y=0)=>V(r*cos(a),y,r*sin(a))
 const tau=PI*2
-export const vegetation=new Set(['palm','pine','fir','cypress','vine','pot','limestone','grass','scrub'])
+export const vegetation=new Set(['palm','pine','oak','hedge','fir','cypress','vine','pot','limestone','grass','scrub'])
 
 // Per-vertex bending moves leaves in the same wind field in both passes.
 // Bark, timber and stone have zero bend. Instance colours are baked once.
@@ -135,6 +135,39 @@ export function plant(type,far=false){
           if(j>0&&k>0)quad(l-cols-1,l-cols,l-1,l)
         }
       }
+    }
+  }else if(type==='oak'){
+    branch(V(0,-.54,0),V(.117,3.89,-.162),.39,.234,0x876f55)
+    if(!far)for(let i=0;i<5;i++){
+      const a=i*1.251
+      branch(radial(a,.69,-.25),V(0,1.25,.04),.186,.149,0x705b48,tile.bark,4)
+    }
+    for(let j=0;j<(far?6:10);j++){
+      const a=j*2.399,r=j===0?.24:1.07+rng()*2
+      const h=7.63-r*.86+rng()*1.62
+      const root=radial(a,.11,2.49+1.01*rng()),fork=radial(a,r*.66,3.81+rng())
+      const tip=radial(a,r,h)
+      if(!far){
+        branch(root,fork,.182,.081,0x897054)
+        branch(fork,tip,.104,.042,0x87694c)
+      }
+      for(let k=0;k<(far?3:7);k++){
+        const b=a+2.4*k
+        const end=tip.clone().add(radial(b,1.97+.43*cos(j*13+k),1.33+1.11*sin(k*9+j)))
+        if(!far&&k%3===0)branch(fork,end.clone().lerp(fork,.43),.084,.032,0x735d43,tile.bark,4)
+        const hue=[0x69903f,0x557939,0x869445,0x6d8734,0x557132][(j+3*k)%5]
+        spray(tip.clone().add(V(0,far?-2.97:-1.33,0)),end,far?5.94:3.64,b,tile.grape,hue,1.06+.22*sin(k),.116,.29*cos(j+k))
+      }
+    }
+  }else if(type==='hedge'||type==='crop'){
+    const crop=type==='crop'
+    const n=crop?3:far?4:10
+    for(let j=0;j<n;j++){
+      const a=2.399*j
+      const begin=radial(a,crop?.1:.15,crop?-.094:-.34)
+      const end=radial(a,crop?.18:.74,(crop?1.07:1.95)+sin(j*32)*.32)
+      const hue=crop?0xfffafd:[0x749339,0x5c752e,0x7e943c,0x4c712d][j%4]
+      spray(begin,end,crop?1.82:far?4.66:3.62,a,crop?tile.grass:tile.grape,hue,1.03,.065,.06*sin(j))
     }
   }else if(type==='pine'){
     // Mature stone pine. Main stems fork into uneven spreading crowns.

@@ -24,7 +24,7 @@ test('every junction is accessible and GPS follows connected roads into the new 
 
 test('every drive starts in the owned car, stays on land and requires ordered gates',()=>{
   const g=new Game(w),tour=new Roam(g)
-  assert.equal(tour.routes.length,5)
+  assert.equal(tour.routes.length,9)
   for(const r of tour.routes){
     assert.ok(tour.start(r),r.name)
     assert.equal(g.p.vehicle,g.sim.starter)

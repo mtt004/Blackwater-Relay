@@ -1,9 +1,9 @@
 import {build} from 'esbuild'
 import {readFile,writeFile} from 'node:fs/promises'
-import {artwork} from './bake.js'
-const images=await artwork()
+import {runtimeAssets} from './bake.js'
+const define=await runtimeAssets()
 const result=await build({entryPoints:['main.js'],bundle:true,write:false,minify:true,legalComments:'inline',
-  target:'es2022',define:{__ART__:JSON.stringify(images)}})
+  target:'es2022',define})
 const html=await readFile('index.html','utf8')
 const code=result.outputFiles[0].text.replaceAll(/<\/script/gi,'<\\/script')
 const license=await readFile('node_modules/three/LICENSE','utf8')

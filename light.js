@@ -1,3 +1,4 @@
+import {reflectable} from './reflection.js'
 import * as T from 'three'
 import {water} from './water.js'
 import {clamp} from './world.js'
@@ -27,9 +28,9 @@ export function lighting(scene,renderer,world){
   const sun=new T.DirectionalLight(0xffe0b1,2.55)
   const fill=new T.HemisphereLight(0xe7f3ff,0xf9d3af,1.52)
   sun.castShadow=true
-  sun.shadow.bias=-.00017;sun.shadow.normalBias=.026
+  sun.shadow.bias=-.000084;sun.shadow.normalBias=.026
   sun.shadow.radius=1.45
-  scene.add(fill,sun,sun.target)
+  scene.add(reflectable(fill),reflectable(sun),sun.target)
   renderer.shadowMap.enabled=true
   renderer.shadowMap.type=T.PCFShadowMap
   renderer.shadowMap.autoUpdate=false
@@ -74,14 +75,14 @@ export function lighting(scene,renderer,world){
       shadow.mapSize.setScalar(q.shadow)
       shadow.map?.dispose()
       shadow.map=null
-      Object.assign(shadow.camera,{left:-q.span,right:q.span,bottom:-q.span,top:q.span,near:2,far:270})
+      Object.assign(shadow.camera,{left:-q.span,right:q.span,bottom:-q.span,top:q.span,near:2,far:517})
       shadow.camera.updateProjectionMatrix()
       last=-1
     }
     if(last<0||frame<=last||frame-last>=q.interval||Math.hypot(lastX-p.x,lastZ-p.z)>6||Math.abs(lastDay-day)>.025){
       const snap=q.span*2/q.shadow
       sun.target.position.set(Math.round(p.x/snap)*snap,p.y,Math.round(p.z/snap)*snap)
-      sun.position.copy(sun.target.position).addScaledVector(direction,134)
+      sun.position.copy(sun.target.position).addScaledVector(direction,338)
       renderer.shadowMap.needsUpdate=true
       lastX=p.x;lastZ=p.z;last=frame;lastDay=day
     }

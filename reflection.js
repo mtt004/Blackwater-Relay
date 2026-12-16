@@ -26,11 +26,21 @@ export function reflectedCamera(mirror,camera,plane,matrix,scratch){
   return true
 }
 
+// Extra visibility channels for the smaller planar textures. A wet road
+// mostly shows nearby architecture and lights. The water also sees the
+// skyline and port. Both cameras skip the full crowd, grass and effects.
+export function reflectable(object,road=true,water=true){
+  if(road)object.layers.enable(4)
+  if(water)object.layers.enable(5)
+  return object
+}
+
 // Street and water receivers are on layer 1 so the horizontal mirror
 // camera cannot sample its own render target.
 export function reflection(uniforms,ocean=false){
   const mirror=new T.PerspectiveCamera(),normal=new T.Vector3(),target=new T.Vector3()
   mirror.layers.enable(2)
+  const fullMask=mirror.layers.mask
   const plane=new T.Plane(),clip=new T.Vector4(),corner=new T.Vector4()
   const scratch={clip,corner,target}
   const orientation=new T.Quaternion(),eye=new T.Vector3()
@@ -47,12 +57,19 @@ export function reflection(uniforms,ocean=false){
       :dShore>3?T.MathUtils.smoothstep(game.wetness,.12,.81):0
     uniforms.mirrorLight.value=strength
     if(!strength){last=-10;return}
-    const side=q.mirror?896:q.shadow>=1536?640:416
+    mirror.layers.mask=q.economy?1<<(ocean?5:4):fullMask
+    const side=q.mirror?896:q.shadow>=1536?640:q.economy?(ocean?368:272)-(q.tier||0)*32:416
     const width=Math.min(side,renderer.domElement.width)
     const h=Math.max(1,Math.round(width/camera.aspect))
-    if(last<frame&&frame-last<Math.max(1,q.interval-1)&&Math.hypot(x-p.x,z-p.z)<2&&
-        Math.abs(orientation.dot(camera.quaternion))>.9991&&eye.distanceToSquared(camera.position)<2.25&&
-        width===buffer.width&&h===buffer.height)return
+    if(last<frame&&last>=0&&width===buffer.width&&h===buffer.height){
+      const delay=frame-last
+      const maxAge=q.economy?q.interval+1:Math.max(1,q.interval-1)
+      const stationary=eye.distanceToSquared(camera.position)<(q.economy?11.56:2.25)&&
+        Math.abs(orientation.dot(camera.quaternion))>(q.economy?.995:.9991)
+      // Reserve separate frames for road glints, waves and the sun shadow,
+      // but immediately reproject if the user turns or travels far enough.
+      if(stationary&&delay<maxAge&&(!q.economy||delay<2||frame%q.interval!==(ocean?1:3)))return
+    }
     orientation.copy(camera.quaternion);eye.copy(camera.position)
     buffer.setSize(width,h)
     x=p.x;z=p.z;last=frame

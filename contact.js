@@ -1,5 +1,7 @@
+import {dockAt,landingY} from './marine.js'
 import {beachLine,height,clamp,pierDeck,pierApproach} from './world.js'
 import {terrainHeight} from './terrain.js'
+import {quayDeck} from './east.js'
 import {kerbDrop} from './junctions.js'
 
 const {sin,cos,atan,abs,max}=Math
@@ -14,12 +16,14 @@ export function floorAt(w,x,z){
   else if(road?.rural&&edge<3.2)
     y=height(x,z)+.004-.014*clamp(edge/.48,0,1)-.08*clamp((edge-.48)/2.72,0,1)
   else {
-    y=w.pavedHeight(x,z)??terrainHeight(x,z)
+    y=w.pavedHeight(x,z)??quayDeck(x,z)??terrainHeight(x,z)
     const coast=beachLine(x)-z
-    const approach=z>175&&w.docks.find(d=>z<=d.z-28&&abs(x-d.x)<2.9)
+    const approach=z>110&&w.docks.find(d=>z<=d.z-28&&z>d.z-115&&abs(x-d.x)<2.9)
     if(approach)y=pierApproach(x,z,approach)
     else if(x>=-476&&x<=337&&coast>=27.25&&coast<=33.25)y=height(x,z)+.014
   }
+  const landing=dockAt(x,z)
+  if(landing)y=landingY(landing,x)
   const dock=w.pier(x,z)
   if(dock)y=pierDeck(z-dock.z)
   return {y,edge,sidewalk}

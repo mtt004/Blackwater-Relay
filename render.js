@@ -1,3 +1,7 @@
+import {fittings,localPoint,deckY,dockAt} from './marine.js'
+import {FrameBudget,scaledPreset} from './frameBudget.js'
+import {stream} from './geometryStream.js'
+import {reflectable} from './reflection.js'
 import * as T from 'three'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import {building} from './architecture.js'
@@ -15,19 +19,20 @@ import {sandTracks} from './sandTracks.js'
 import {distantCrowd} from './crowd.js'
 import {shopMirror} from './shopMirror.js'
 import {landmarks} from './landmarks.js'
+import {districts} from './districts.js'
 import {dist} from './play.js'
 import {clamp,height} from './world.js'
 const {sin,cos,abs,PI,max,min}=Math
 
 export const presets=[
   // Pixel budget, view range, detailed building / character distances, sun shadow settings.
-  ['Potato',.87,232,55,30,1024,36,4,false,.75],
+  ['Potato',.72,216,47,26,1024,36,5,false,.75],
   ['Low',.93,278,59,33,1024,37,4,false,.86],
   ['Medium',1.48,342,76,45,1536,47,2,false,1],
   ['High',2.12,428,100,62,2048,63,1,true,1.12],
   ['Ultra',4.1,560,142,85,3072,79,1,true,1.36]
 ].map(([name,pixels,range,detail,actors,shadow,span,interval,mirror,density])=>
-  ({name,pixels,range,detail,actors,shadow,span,interval,mirror,density}))
+  ({name,pixels,range,detail,actors,shadow,span,interval,mirror,density,economy:name==='Potato'}))
 
 function architecture(scene,world){
   const blocks=new Map()
@@ -44,6 +49,7 @@ function architecture(scene,world){
     })
     const batch=new T.Mesh(mergeGeometries(meshes.map(m=>m.geometry)),meshes[0].material)
     batch.receiveShadow=batch.castShadow=lod!==2
+    reflectable(batch,lod<2)
     batch.matrixAutoUpdate=false
     chunk.layers[lod]=batch
     for(const mesh of meshes)mesh.geometry.dispose()
@@ -129,6 +135,8 @@ function actors(scene,game){
   let last,slot=0,session
   tracks.count=0
   lights.frustumCulled=tracks.frustumCulled=false
+  reflectable(lights)
+  reflectable(beam)
   scene.add(lights,beam,beam.target,tracks)
   const tint=new T.Color()
   const frustum=new T.Frustum(),view=new T.Matrix4(),sphere=new T.Sphere()
@@ -146,7 +154,7 @@ function actors(scene,game){
     beam.intensity=p.mode==='car'?188*dusk:0
     if(beam.intensity){
       const x=sin(p.yaw),z=cos(p.yaw)
-      beam.position.set(p.x+2.22*x,p.y+.93,p.z+2.22*z)
+      beam.position.set(p.x+2.22*x,p.y+(p.vehicle.kind==='tractor'?1.89:.93),p.z+2.22*z)
       beam.target.position.set(p.x+14*x,height(p.x+14*x,p.z+14*z),p.z+14*z)
     }
     if(p.mode==='car'&&p.skid>.42&&!p.offroad){
@@ -190,10 +198,10 @@ function actors(scene,game){
     for(let a of live){
       if(a===p&&p.vehicle)continue
       const d=Math.hypot(a.x-camera.position.x,a.z-camera.position.z)
-      const boat=a.kind==='boat',car=a.kind==='car'||a.kind==='police'
+      const boat=a.kind==='boat',tractor=a.kind==='tractor',car=tractor||a.kind==='car'||a.kind==='police'
       if(d>(boat?q.range:car?min(q.range,224):min(q.range*.7,149)))continue
       const jump=a===p?game.jump:0
-      let y=boat?0:floorAt(game.world,a.x,a.z).y+jump
+      let y=boat?0:a===p&&p.deck?p.y:floorAt(game.world,a.x,a.z).y+jump
       sphere.center.set(a.x,y+1,a.z);sphere.radius=boat?4:car?3:1.55
       if(d>19&&!frustum.intersectsSphere(sphere))continue
       const entry=pool.get(a)||[]
@@ -210,6 +218,7 @@ function actors(scene,game){
       let model=entry[lod]
       if(!model){
         model=entry[lod]=(lod?createDistantActor:createActor)(a.kind,a.seed)
+        if(!lod&&(car||boat||a===p))for(const child of model.children)reflectable(child,!boat,boat)
         scene.add(model)
       }
       if(!lod&&!entry.near&&entry.palette){
@@ -237,7 +246,7 @@ function actors(scene,game){
       if(a.bench)model.seatHeight=a.bench.y-y
       if(car||boat)effects.trace(game,a,y,d,q)
       model.rotation.set(pitch+(a.dive||0),a.yaw,roll+(a.lean||0),'YXZ')
-      if(car&&(a.occupied||a.siren)&&(dusk||a.braking||a.siren)&&lights.count<634){
+      if(car&&(a.occupied||a.siren)&&(dusk||a.braking||a.siren||tractor)&&lights.count<634){
         const type=a.kind==='police'?0:a.seed%4
         const length=[2.23,2.01,2.24,2.248][type],belt=[.936,.962,1.064,.872][type]
         const facing=((camera.position.x-a.x)*s+(camera.position.z-a.z)*c)/max(d,.01)
@@ -249,7 +258,13 @@ function actors(scene,game){
           lights.setMatrixAt(lights.count,dummy.matrix)
           lights.setColorAt(lights.count++,tint.set(color).multiplyScalar(strength))
         }
+        if(tractor&&sin(t*10)>0)flare(.694,3.554,-1.45,1.96,0xff9708,1.82)
         for(const side of [-1,1]){
+          if(tractor){
+            if(head)flare(side*.324,1.895,2.23,1.76,0xfff4dc,head*1.8)
+            if(tail&&(dusk||a.braking))flare(side*1.203,1.91,-2.239,1.03,0xff2312,tail*(a.braking?.94:dusk*.52))
+            continue
+          }
           if(head&&a.occupied)flare(side*.59,belt-.265,length+.074,1.69,0xfff5e2,head*1.44)
           if(tail&&a.occupied&&(dusk||a.braking))flare(side*.59,belt-.184,-length-.06,a.braking?1.05:.73,
             0xff2111,tail*(a.braking?.93:dusk*.47))
@@ -260,9 +275,9 @@ function actors(scene,game){
       if(!boat&&d<86){
         dummy.rotation.set(pitch,a.yaw,roll,'YXZ')
         if(car){
-          contact(a.x,y+.043,a.z,3.26,6.26)
+          contact(a.x,y+.043,a.z,tractor?4.21:3.26,tractor?7.02:6.26)
           if(!lod&&d<27)for(const tire of model.contact){
-            contact(tire.x,tire.y+.044,tire.z,.64,.98)
+            contact(tire.x,tire.y+.044,tire.z,tractor?1.36:.64,tractor?1.56:.98)
           }
         }else{
           contact(a.x,y+.03-jump,a.z,1.03,.87)
@@ -302,16 +317,50 @@ export class View{
     this.buildings=architecture(scene,game.world)
     this.actors=actors(scene,game)
     this.landmarks=landmarks(scene,game.world)
+    this.districts=districts(scene,game.world)
     this.guidance=guidance(scene,game)
     this.frame=0
     this.zoom=1
     this.scale=1
+    this.budget=new FrameBudget()
     this.setQuality(0)
+    this.prime({x:25,z:344},0)
+  }
+  prime(target,priority=1000){
+    if(!stream.worker)return
+    this.updateStreets.prime(target,this.q.range,priority)
+    this.districts.prime(target,this.q,priority)
   }
   setQuality(i){
     this.q=presets[i]
+    this.resetScale()
+  }
+  resetScale(){
+    this.budget.reset()
+    this.renderQ=this.q
     this.scale=1
     this.resize()
+  }
+  adapt(dt){
+    const change=this.budget.observe(dt,this.q.economy)
+    if(!change)return
+    if((this.renderQ.tier||0)!==change.tier)this.renderQ=scaledPreset(this.q,change.tier)
+    if(change.scale!==this.scale){
+      this.scale=change.scale
+      this.resize()
+    }
+  }
+  // Compile the city surface with the actual lights and fog while the map
+  // is open. Reuse a crane mesh so vertex and shadow definitions match.
+  prepareMap(){
+    if(this.prepared)return
+    const proxy=this.scene.getObjectByName('Crane cab')
+    if(!proxy)return
+    this.prepared=true
+    this.renderer.compileAsync(proxy,this.camera,this.scene).catch(e=>{
+      this.prepared=false
+      console.warn('City material will compile at first sight',e)
+    })
   }
   resize(){
     const {camera,renderer}=this
@@ -321,35 +370,40 @@ export class View{
     camera.updateProjectionMatrix()
   }
   draw(dt,intro=false){
-    const {camera,scene,renderer,q,game}=this,{p,world:w}=game
+    const {camera,scene,renderer,renderQ:q,game}=this,{p,world:w}=game
     const t=game.sim.time
     if(intro){
       camera.position.set(25+sin(t*.04)*4,7.8+cos(t*.06)*.9,344)
       camera.lookAt(22,4,225)
     }else{
-      const car=p.mode==='car',boat=p.mode==='boat'
+      const car=p.mode==='car',boat=p.mode==='boat',tractor=p.vehicle?.kind==='tractor'
       const yaw=game.camYaw+(game.keys.has('KeyC')?PI:0)
       const sx=sin(yaw),cz=cos(yaw)
       const grade=car?(height(p.x+sx*5,p.z+cz*5)-height(p.x-sx*5,p.z-cz*5))/10:0
       this.slope=T.MathUtils.damp(this.slope||0,grade,7,dt)
       const pitch=game.pitch-this.slope*.85
-      let range=(boat?10.8:car?7.45:4.13)*this.zoom+abs(p.speed)*.044
-      const side=p.vehicle?0:.43
-      const x=p.x-cz*side,z=p.z+sx*side,y=p.y+(p.vehicle?1.33:1.42)-game.jump*.56
+      let range=(boat?10.8:tractor?9.84:car?7.45:4.13)*this.zoom+abs(p.speed)*.044
+      const side=p.vehicle||p.deck?0:.43
+      const x=p.x-cz*side,z=p.z+sx*side,y=p.y+(tractor?2.45:p.vehicle?1.33:1.42)-game.jump*.56
       for(let r=.5;r<=range;r+=.22){
         const a=x-sx*r*cos(pitch),b=z-cz*r*cos(pitch)
-        if(w.solid(a,b,.3)){range=r-.23;break}
+        if(p.deck){
+          const {u,v}=localPoint(p.deck,{x:a,z:b})
+          if(fittings(p.deck,u,v,p.upper,.173)){range=max(.48,r-.23);break}
+        }else if((!boat||w.shore(a,b)>0)&&w.solid(a,b,.3)){range=r-.23;break}
       }
       camera.position.set(x-sx*range*cos(pitch),y+sin(pitch)*range+game.shake*sin(124*t),z-cz*range*cos(pitch))
-      camera.position.y=max(camera.position.y,w.height(camera.position.x,camera.position.z)+.55,.7)
-      if(!p.vehicle)for(const vehicle of game.sim.cars){
+      const ground=p.deck?p.y-game.jump:boat&&w.shore(camera.position.x,camera.position.z)<0?0:w.height(camera.position.x,camera.position.z)
+      camera.position.y=max(camera.position.y,ground+.55,.7)
+      if(!p.vehicle&&!p.deck)for(const vehicle of game.sim.cars){
         const dx=x-vehicle.x,dz=z-vehicle.z
         const back=dx*sx+dz*cz
         if(back<=0||back>range+2)continue
         const cross=abs(dx*cz-dz*sx)
         if(cross<1.9)camera.position.y=max(camera.position.y,y+clamp((1.9-cross)*1.2,0,1.65))
       }
-      camera.lookAt(x+sx*1.7,y-.13,z+cz*1.7)
+      const up=max(0,-pitch-.122)
+      camera.lookAt(x+sx*1.7,y-.13+(range*cos(pitch)+1.7)*Math.tan(up),z+cz*1.7)
     }
     const fov=T.MathUtils.damp(camera.fov,61+(intro?0:min(10,abs(p.speed)*.29)),4,dt)
     if(abs(camera.fov-fov)>.001){camera.fov=fov;camera.updateProjectionMatrix()}
@@ -361,6 +415,7 @@ export class View{
     this.updateProps(focus,camera,q.range,game.daylight)
     this.actors(camera,q,dt)
     this.landmarks(focus,q,t,game)
+    this.districts(focus,q,t,game)
     this.guidance(focus)
     renderer.info.reset()
     this.roadLight(renderer,game,focus,q)

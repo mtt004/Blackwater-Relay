@@ -1,3 +1,4 @@
+import {connectEast} from './east.js'
 // Every junction is named so map routes and time trials can share the same roads as traffic.
 // Intermediate bends are control points, not intersections.
 export function expand(nodes,roads){
@@ -134,5 +135,6 @@ export function expand(nodes,roads){
   link('south','depot','track',[[948,159],[901,93]])
   link('pits','yard','port',[[978,-211]])
   link('jetty','works','port',[[1178,-178]])
+  connectEast(nodes,roads,ids,link)
   return ids
 }

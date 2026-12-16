@@ -5,26 +5,45 @@ import {readFile,writeFile,mkdir} from 'node:fs/promises'
 import {createHash} from 'node:crypto'
 import {chromium} from 'playwright-core'
 import {sources} from './assets.js'
+import {gzipSync} from 'node:zlib'
+import {coastline} from './water.js'
+import {makeWorld} from './world.js'
+import {createActor,createDistantActor} from './actors.js'
+import {actorLibrary} from './actorModel.js'
 
 const folder='assets/prepared'
 const formats={
-  foliage:'webp',garments:'webp',facades:'webp',displays:'webp',
-  facadeProperties:'png',illuminated:'png',relief:'png'
+  foliage:'webp',garments:'webp',facades:'webp',displays:'webp',district:'webp',
+  lo_facades:'webp',lo_district:'webp',lo_foliage:'webp',lo_displays:'webp',
+  facadeProperties:'png',illuminated:'png',relief:'png',landUse:'png'
 }
 const painters=`
-  import {bounds} from './world.js'
+  import {bounds,makeWorld} from './world.js'
+  import {landAtlas} from './landuse.js'
   import {surfaceResponse} from './architecture.js'
   import {plantAtlas} from './plantAtlas.js'
   import {actorAtlas} from './actorModel.js'
   import {displayAtlas} from './shopDisplays.js'
+  import {districtArt} from './districtArt.js'
   import {relief} from './map.js'
   const {diffuse,glow}=surfaceResponse(true)
   const layers={
-    foliage:plantAtlas().image,garments:actorAtlas().image,
+    foliage:plantAtlas().image,garments:actorAtlas().image,district:districtArt(),
     facades:diffuse.image,displays:displayAtlas().image,facadeProperties:surfaceResponse().image,
-    illuminated:glow.image,relief:relief(bounds.right-bounds.left,bounds.bottom-bounds.top)
+    illuminated:glow.image,relief:relief(bounds.right-bounds.left,bounds.bottom-bounds.top),landUse:landAtlas(makeWorld())
   }
-  window.paint=(key,format)=>layers[key].toDataURL('image/'+format,.967)
+  // Downsample in the build. The entry-level presets decode a single
+  // smaller map instead of allocating the full master and scaling at runtime.
+  window.paint=(key,format)=>{
+    if(!key.startsWith('lo_'))return layers[key].toDataURL('image/'+format,.967)
+    const src=layers[key.slice(3)],canvas=document.createElement('canvas')
+    const f=key==='lo_facades'?.625:.75
+    canvas.width=src.width*f;canvas.height=src.height*f
+    const ctx=canvas.getContext('2d')
+    ctx.imageSmoothingQuality='high'
+    ctx.drawImage(src,0,0,canvas.width,canvas.height)
+    return canvas.toDataURL('image/'+format,.932)
+  }
 `
 
 async function prepare(){
@@ -62,11 +81,22 @@ async function prepare(){
   }finally{await browser.close()}
 }
 export async function artwork(){
-  const images={}
+  for(let seed=0;seed<14;seed++)createActor('ped',seed)
+  for(const kind of ['player','officer'])createActor(kind)
+  for(const kind of ['car','police','boat','tractor'])for(const seed of kind==='car'?[1,4,5,6,7]:[1]){
+    createActor(kind,seed);createDistantActor(kind,seed)
+  }
+  const images={models:gzipSync(actorLibrary()).toString('base64'),coast:gzipSync(coastline(makeWorld()).map.image.data).toString('base64')}
   for(const [key,file] of Object.entries(sources))
     images[key]='data:image/jpeg;base64,'+(await readFile(file)).toString('base64')
   await prepare()
   for(const [key,format] of Object.entries(formats))
     images[key]='data:image/'+format+';base64,'+(await readFile(folder+'/'+key+'.'+format)).toString('base64')
   return images
+}
+export async function runtimeAssets(){
+  const images=await artwork()
+  const result=await build({entryPoints:['sceneryWorker.js'],bundle:true,write:false,
+    minify:true,legalComments:'inline',target:'es2022'})
+  return {__ART__:JSON.stringify(images),__WORKER__:JSON.stringify(result.outputFiles[0].text)}
 }

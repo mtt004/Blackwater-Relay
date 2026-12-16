@@ -25,7 +25,8 @@ try{
   await key('Enter')
   await key('t')
   assert.ok(await page.evaluate(()=>!testCity.game.tour.target))
-  for(let i=0;i<5;i++){
+  assert.equal(await page.evaluate(()=>testCity.game.tour.routes.length),9)
+  for(let i=0;i<9;i++){
     await key('m')
     await page.locator('#routes button').nth(i).click()
     await snap('route'+i)
@@ -59,7 +60,7 @@ try{
   await snap('replay')
   await page.keyboard.up('w')
   await key('t')
-  for(let i=1;i<=5;i++){
+  for(let i=1;i<=8;i++){
     await key('m')
     await page.locator('#travel button').nth(i).click()
     await key('e')

@@ -1,5 +1,6 @@
 import * as T from 'three'
-import {baked} from './assets.js'
+import {decodeActors,encodeActors} from './actorCache.js'
+import {baked,sources,unpackData} from './assets.js'
 import {finishShader} from './vehicleLight.js'
 import {trafficLighting} from './roadLight.js'
 
@@ -300,6 +301,12 @@ export class Model {
 }
 
 const templates=new Map()
+export function actorLibrary(){return encodeActors(templates)}
+export async function prepareActors(){
+  const bytes=await unpackData(sources.models)
+  if(bytes)for(const [key,item] of decodeActors(bytes))templates.set(key,item)
+  return templates.size
+}
 
 export function instantiate(key,far,build,colors,plate=0){
   key+=(far?'_far':'_near')

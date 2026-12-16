@@ -4,18 +4,21 @@ import {bounds} from './world.js'
 import {reflection} from './reflection.js'
 import {streetDecals} from './streetDecals.js'
 import {trafficLighting} from './roadLight.js'
+import {landMask,groundCover,districtGround} from './landuse.js'
 
 // Keep the pavement's occlusion, streetlamps and shop spill in separate
 // channels. Batching them here keeps the number of runtime lights constant.
 function streetAtlas(w){
   const {left,right,top,bottom}=bounds
   const canvas=document.createElement('canvas')
-  canvas.width=right-left;canvas.height=bottom-top
-  const ctx=canvas.getContext('2d')
+  const scale=.5
+  canvas.width=(right-left)*scale;canvas.height=(bottom-top)*scale
+  const ctx=canvas.getContext('2d',{alpha:false})
+  ctx.scale(scale,scale)
   ctx.translate(-left,-top)
   ctx.fillStyle='#ff0000'
-  ctx.fillRect(left,top,canvas.width,canvas.height)
-  for(const b of [...w.lots,...w.places,...w.pavilions]){
+  ctx.fillRect(left,top,right-left,bottom-top)
+  for(const b of [...w.lots,...w.places.filter(a=>a.type!=='site'),...w.pavilions,...w.city,...w.farms,...w.depots,...w.yards]){
     ctx.save()
     ctx.translate(b.x,b.z)
     ctx.rotate(-b.yaw)
@@ -37,7 +40,7 @@ function streetAtlas(w){
     ctx.fillRect(-1,-1,2,2)
     ctx.restore()
   }
-  for(const b of w.lots)if(['market','hotel','shop','resort'].includes(b.style)){
+  for(const b of [...w.lots,...w.city])if(['market','hotel','shop','resort','metro'].includes(b.style)){
     const d=b.depth/2+1
     pool(b.x+b.s*d,b.z+b.c*d,b.yaw,b.width*.64,6.5,'#0000da')
   }
@@ -52,7 +55,7 @@ function streetAtlas(w){
 }
 
 const lighting=`
-  vec3 localLight=texture2D(streetLight,(worldPoint.xz+vec2(1620.))/vec2(3240.,2160.)).rgb;
+  vec3 localLight=texture2D(streetLight,(worldPoint.xz-vec2(${bounds.left}.,${bounds.top}.))/vec2(${bounds.right-bounds.left}.,${bounds.bottom-bounds.top}.)).rgb;
   float shaded=localLight.r;
   vec3 spill=(localLight.g*vec3(.94,.61,.31)+localLight.b*vec3(.79,.39,.16))*night;
   vec3 vehicles=trafficAt(worldPoint.xz);
@@ -165,6 +168,7 @@ const biome=`
   float grainLight=clamp(.49+fine.g*3.16,.61,1.47);
   coast*=mix(1.,grainLight+ridges*.029,nearSand);
   vec3 soil=mix(mix(field,alpine,min(1.,mineral+.13)),coast,salt)*ground;
+  ${districtGround}
   if(vMapUv.x>0.){
     // Shoulders share the terrain's texture coordinates. The first
     // half metre collects dark road grit, then gravel gives way to grass.
@@ -208,6 +212,8 @@ function groundMaterial(uniforms,key,colour){
       .replace('#include <begin_vertex>','#include <begin_vertex>\n worldPoint=position;')
     shader.fragmentShader=`
       uniform sampler2D streetLight,repair,beach,rock,scree,roadAggregate;
+      uniform sampler2D landUse,slabsGround;
+      ${key==='grass'?groundCover:''}
       uniform sampler2D mirrorMap;
       uniform mat4 mirrorMatrix;
       uniform float wet,night,mirrorLight;
@@ -215,6 +221,11 @@ function groundMaterial(uniforms,key,colour){
     `+shader.fragmentShader
       .replace('#include <map_fragment>',lighting+colour)
       .replace('#include <color_fragment>','diffuseColor.rgb*=1.-wet*.24;')
+      .replace('#include <fog_fragment>',key==='grass'?`
+        float lowMist=smoothstep(fogNear,fogFar,vFogDepth);
+        float baseHaze=1.-exp(-vFogDepth*(.00164+.00248*wet));
+        gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,max(baseHaze,lowMist*.33));
+      `:'#include <fog_fragment>')
       .replace('#include <opaque_fragment>',`
         outgoingLight=outgoingLight*shaded+diffuseColor.rgb*(spill*.71+vehicles*1.19);
         ${key==='paint'?wetPaint:''}
@@ -225,6 +236,8 @@ function groundMaterial(uniforms,key,colour){
 
 export function surfaces(w){
   const uniforms={wet:{value:0},night:{value:0},streetLight:{value:streetAtlas(w)}}
+  uniforms.landUse={value:landMask(w)}
+  uniforms.slabsGround={value:texture('slabs')}
   for(const key of ['repair','scree','beach','rock'])uniforms[key]={value:texture(key)}
   const reflect=reflection(uniforms)
   const turf=groundMaterial(uniforms,'grass',biome)

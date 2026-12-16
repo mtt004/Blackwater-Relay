@@ -1,3 +1,4 @@
+import {nearHull} from './marine.js'
 // Metres, kilograms and seconds. Local +Z is forward and +X is left.
 // Lengths follow the four body shapes in actors.js.
 const {abs,sin,cos,min,max,hypot,exp}=Math
@@ -8,8 +9,9 @@ const shapes=[
   {mass:1920,length:2.24,base:2.85,power:5.2,grip:8.9,roll:.019,steer:.55},
   {mass:1360,length:2.25,base:2.86,power:8.15,grip:10.8,roll:.008,steer:.56}
 ]
-export const profile=c=>shapes[c?.kind==='police'?0:(c?.seed||0)%4]
-const width=.975
+const tractor={mass:5230,length:2.55,width:1.395,base:2.66,power:3.84,grip:7.42,roll:.019,steer:.765,field:true}
+export const profile=c=>c?.kind==='tractor'?tractor:shapes[c?.kind==='police'?0:(c?.seed||0)%4]
+const halfWidth=c=>c?.kind==='tractor'?tractor.width:.975
 
 export function velocity(a,yaw=a.yaw) {
   const s=sin(yaw), c=cos(yaw), v=a.speed||0, u=a.slip||0
@@ -22,9 +24,13 @@ export function localize(a,v) {
   a.spin=v.spin
 }
 
-function solid(w,x,z,boats,vehicle) {
-  if(!boats)return w.solid(x,z,width)||w.shore(x,z)<1||w.obstacle?.(x,z,.93)
-  if(w.shore(x,z)>-1.1||w.pier(x,z,1.26))return true
+function solid(w,x,z,boats,vehicle,harbour) {
+  if(!boats){
+    const width=halfWidth(vehicle)
+    return harbour?.blocked(x,z,width)||w.solid(x,z,width)||(w.drivable?!w.drivable(x,z,max(1,width)):w.shore(x,z)<1)||w.obstacle?.(x,z,width-.045)
+  }
+  if(harbour&&nearHull(harbour.ferry,x,z,1.3))return true
+  if(w.shore(x,z)>-1.1||w.pier(x,z,1.26)||w.marineObstacle?.(x,z,1.26))return true
   for(const o of boats)if(o!==vehicle&&(o.x-x)**2+(o.z-z)**2<2.8**2)return true
   for(const ship of w.moorings){
     const dx=x-ship.x,dz=z-ship.z
@@ -33,19 +39,19 @@ function solid(w,x,z,boats,vehicle) {
   return false
 }
 
-function wall(w,x,z,yaw,length,boats,vehicle) {
+function wall(w,x,z,yaw,length,boats,vehicle,harbour) {
   const s=sin(yaw)*length,c=cos(yaw)*length
-  if(solid(w,x+s,z+c,boats,vehicle))return 1
-  if(solid(w,x-s,z-c,boats,vehicle))return -1
-  if(solid(w,x,z,boats,vehicle))return 0
+  if(solid(w,x+s,z+c,boats,vehicle,harbour))return 1
+  if(solid(w,x-s,z-c,boats,vehicle,harbour))return -1
+  if(solid(w,x,z,boats,vehicle,harbour))return 0
   return null
 }
 
 // Sweep the hull in short increments. Find the first blocked position, then
 // sample that boundary's outward normal. This covers rotated buildings, piers,
 // shorelines and round street props through the same world queries.
-export function moveHull(w,a,v,dt,boats=null){
-  const vehicle=a.vehicle||a, length=boats?1.65:profile(vehicle).length-width
+export function moveHull(w,a,v,dt,boats=null,harbour=null){
+  const vehicle=a.vehicle||a,width=halfWidth(vehicle), length=boats?1.65:profile(vehicle).length-width
   const inertia=boats?3.65:(width**2+(length+width)**2)/3
   const steps=max(1,Math.ceil((hypot(v.vx,v.vz)+abs(v.spin)*length)*dt/.55))
   let severity=0
@@ -53,7 +59,7 @@ export function moveHull(w,a,v,dt,boats=null){
     let left=dt/steps
     for(let pass=0;pass<3&&left>1e-6;pass++){
       const dx=v.vx*left,dz=v.vz*left,da=v.spin*left
-      const blocked=t=>wall(w,a.x+dx*t,a.z+dz*t,a.yaw+da*t,length,boats,vehicle)
+      const blocked=t=>wall(w,a.x+dx*t,a.z+dz*t,a.yaw+da*t,length,boats,vehicle,harbour)
       let end=blocked(1)
       if(end===null){
         a.x+=dx;a.z+=dz;a.yaw+=da
@@ -71,7 +77,7 @@ export function moveHull(w,a,v,dt,boats=null){
       let nx=0,nz=0
       for(let j=0;j<24;j++){
         const x=cos(j*Math.PI/12),z=sin(j*Math.PI/12)
-        if(!solid(w,a.x+rx+x*.068,a.z+rz+z*.068,boats,vehicle)){nx+=x;nz+=z}
+        if(!solid(w,a.x+rx+x*.068,a.z+rz+z*.068,boats,vehicle,harbour)){nx+=x;nz+=z}
       }
       if(hypot(nx,nz)<.01){nx=-dx;nz=-dz}
       const d=hypot(nx,nz)||1
@@ -100,7 +106,7 @@ export function recoverCar(sim,c,dt){
   c.hit=max(0,(c.hit||0)-dt*2.6)
   const v=c.impact
   if(!v)return false
-  const impact=moveHull(sim.world,c,v,dt)
+  const impact=moveHull(sim.world,c,v,dt,null,sim.harbour)
   if(impact>2)recordHit(c,impact)
   const speed=hypot(v.vx,v.vz)
   const drag=max(0,1-(c.parked?6.9:5.3)*dt/max(speed,.001))*exp(-dt*.42)
@@ -124,9 +130,9 @@ export function recoverPerson(sim,a,dt){
     a.sit=0;a.bench=null;a.seatCooldown=sim.time+23
   }
   const x=a.x+dt*v.vx,z=a.z+dt*v.vz
-  if(walkable(sim.world,x,a.z))a.x=x
+  if(!sim.harbour?.blocked(x,a.z)&&walkable(sim.world,x,a.z))a.x=x
   else v.vx=0
-  if(walkable(sim.world,a.x,z))a.z=z
+  if(!sim.harbour?.blocked(a.x,z)&&walkable(sim.world,a.x,z))a.z=z
   else v.vz=0
   v.vx*=exp(-dt*5);v.vz*=exp(-dt*5)
   v.t+=dt
@@ -138,7 +144,7 @@ export function recoverPerson(sim,a,dt){
 // Project the two oriented rectangles on each edge normal. Use the centre of
 // the overlapping contact patch on the tangent, avoiding artificial torque
 // from a single corner point in a straight rear-end collision.
-function rectangles(a,b,la,lb){
+function rectangles(a,b,la,lb,wa,wb){
   const dx=b.x-a.x,dz=b.z-a.z
   const ax=sin(a.yaw),az=cos(a.yaw),bx=sin(b.yaw),bz=cos(b.yaw)
   const along=abs(ax*bx+az*bz),cross=abs(az*bx-ax*bz)
@@ -150,18 +156,18 @@ function rectangles(a,b,la,lb){
       extent=ea-gap*.5;ta=wa;tb=wb
     }
   }
-  const u=lb*along+width*cross,v=lb*cross+width*along
-  const f=la*along+width*cross,g=la*cross+width*along
-  test(ax,az,la,u,width,v)
-  test(az,-ax,width,v,la,u)
-  test(bx,bz,f,lb,g,width)
-  test(bz,-bx,g,width,f,lb)
+  const u=lb*along+wb*cross,v=lb*cross+wb*along
+  const f=la*along+wa*cross,g=la*cross+wa*along
+  test(ax,az,la,u,wa,v)
+  test(az,-ax,wa,v,la,u)
+  test(bx,bz,f,lb,g,wb)
+  test(bz,-bx,g,wb,f,lb)
   if(depth<=0)return
   const t=dx*nz-dz*nx,mid=(max(-ta,t-tb)+min(ta,t+tb))*.5
   return {depth,nx,nz,rx:nx*extent+nz*mid,rz:nz*extent-nx*mid}
 }
 
-function personContact(a,b,length){
+function personContact(a,b,length,width){
   const s=sin(a.yaw),c=cos(a.yaw),x=b.x-a.x,z=b.z-a.z
   const u=x*c-z*s,v=x*s+z*c
   const du=u-clamp(u,-width,width),dv=v-clamp(v,-length,length)
@@ -176,7 +182,8 @@ function personContact(a,b,length){
 }
 
 function displace(w,a,length,x,z){
-  const free=length?wall(w,a.x+x,a.z+z,a.yaw,length-width,null,a)===null:walkable(w,a.x+x,a.z+z)
+  const vehicle=a.vehicle||a
+  const free=length?wall(w,a.x+x,a.z+z,a.yaw,length-halfWidth(vehicle),null,vehicle)===null:walkable(w,a.x+x,a.z+z)
   if(free){a.x+=x;a.z+=z}
   return free
 }
@@ -202,7 +209,8 @@ function setMotion(p,a,v,person,strength,source){
 
 function resolvePair(sim,p,a,b,person){
   const A=profile(a.vehicle||a), B=person?null:profile(b)
-  const hit=person?personContact(a,b,A.length):rectangles(a,b,A.length,B.length)
+  const wa=halfWidth(a.vehicle||a),wb=halfWidth(b)
+  const hit=person?personContact(a,b,A.length,wa):rectangles(a,b,A.length,B.length,wa,wb)
   if(!hit)return false
   const {nx,nz,rx,rz,depth}=hit
   // A walker still deflecting off this vehicle slides towards the nearer
@@ -216,7 +224,7 @@ function resolvePair(sim,p,a,b,person){
   }
   const bx=rx+a.x-b.x,bz=rz+a.z-b.z
   const ia=1/A.mass,ib=person?1/78:1/B.mass
-  const ja=3*ia/(A.length**2+width**2),jb=person?0:3*ib/(B.length**2+width**2)
+  const ja=3*ia/(A.length**2+wa**2),jb=person?0:3*ib/(B.length**2+wb**2)
   const gap=depth+.006,fraction=person?0:ia/(ia+ib)
   const moveA=d=>displace(sim.world,a,A.length,-d*nx,-d*nz)
   const moveB=d=>displace(sim.world,b,B?.length,d*nx,d*nz)
@@ -248,7 +256,7 @@ function resolvePair(sim,p,a,b,person){
 }
 
 export function resolveContacts(sim,p){
-  const foot=p.mode==='foot',driving=p.mode==='car'
+  const foot=p.mode==='foot'&&!p.deck,driving=p.mode==='car'
   // Sweep along X first to avoid SAT work on unrelated cars.
   const cars=sim.cars.filter(c=>!c.taken&&c!==p.vehicle&&
     (c.impact||abs(c.x-p.x)<105&&abs(c.z-p.z)<105))
@@ -256,15 +264,15 @@ export function resolveContacts(sim,p){
   const pairs=[]
   for(let i=0;i<cars.length;i++){
     const a=cars[i]
-    if((driving||foot)&&abs(p.x-a.x)<5.4&&abs(p.z-a.z)<5.4)
+    if((driving||foot)&&abs(p.x-a.x)<5.9&&abs(p.z-a.z)<5.9)
       pairs.push(foot?[a,p,true]:[p,a,false])
-    for(let j=i+1;j<cars.length&&cars[j].x-a.x<5.4;j++){
+    for(let j=i+1;j<cars.length&&cars[j].x-a.x<5.9;j++){
       const b=cars[j]
-      if(abs(a.z-b.z)<5.4&&(!a.parked||!b.parked||a.impact||b.impact))pairs.push([a,b,false])
+      if(abs(a.z-b.z)<5.9&&(!a.parked||!b.parked||a.impact||b.impact))pairs.push([a,b,false])
     }
   }
   for(const b of sim.people){
-    if(driving&&abs(p.x-b.x)<3.2&&abs(p.z-b.z)<3.2)pairs.push([p,b,true])
+    if(driving&&abs(p.x-b.x)<3.3&&abs(p.z-b.z)<3.3)pairs.push([p,b,true])
     if(foot&&abs(p.x-b.x)<.68&&abs(p.z-b.z)<.68){
       const dx=b.x-p.x,dz=b.z-p.z,d=hypot(dx,dz)
       if(d<.68){
@@ -273,7 +281,7 @@ export function resolveContacts(sim,p){
         else displace(sim.world,p,0,-nx*gap,-nz*gap)
       }
     }
-    for(const a of cars)if(abs(a.x-b.x)<3.2&&abs(a.z-b.z)<3.2)pairs.push([a,b,true])
+    for(const a of cars)if(abs(a.x-b.x)<3.3&&abs(a.z-b.z)<3.3)pairs.push([a,b,true])
   }
   for(let pass=0;pass<3;pass++){
     let contact=false

@@ -1,5 +1,6 @@
+import {stream} from './geometryStream.js'
 import * as T from 'three'
-import {height,shore,clamp,bounds} from './world.js'
+import {bareHeight as height,shore,clamp,bounds} from './world.js'
 
 export const terrainStep=4
 const tileSize=144,step=terrainStep,n=tileSize/step
@@ -65,10 +66,10 @@ export function terrain(scene,material){
   for(let i=Math.floor(bounds.left/tileSize);i<bounds.right/tileSize;i++)
   for(let j=Math.floor(bounds.top/tileSize);j<bounds.bottom/tileSize;j++){
     const x=i*tileSize,z=j*tileSize
-    if(shore(x+tileSize/2,z+tileSize/2)>=-155)tiles.push({x,z,mesh:null})
+    if(shore(x+tileSize/2,z+tileSize/2)>=-155)tiles.push({x,z,id:'ground/'+x+'/'+z,mesh:null})
   }
   let lastX=Infinity,lastZ=Infinity,lastRange
-  return (p,range)=>{
+  const update=(p,range)=>{
     if(lastRange===range&&Math.abs(p.x-lastX)<4&&Math.abs(p.z-lastZ)<4)return
     lastX=p.x;lastZ=p.z;lastRange=range
     const radius=range+tileSize*Math.SQRT1_2+12
@@ -76,16 +77,26 @@ export function terrain(scene,material){
       const {x,z}=tile
       const d2=(x+tileSize/2-p.x)**2+(z+tileSize/2-p.z)**2
       if(!tile.mesh&&d2<radius**2){
-        const m=tile.mesh=new T.Mesh(terrainTile(x,z),material)
+        const geo=stream.take(tile.id)?.[0][1]||terrainTile(x,z)
+        const m=tile.mesh=new T.Mesh(geo,material)
         m.receiveShadow=true
         m.matrixAutoUpdate=false
         scene.add(m)
       }else if(tile.mesh&&d2>(radius+50)**2){
         scene.remove(tile.mesh)
         tile.mesh.geometry.dispose()
+        stream.cache(tile.id,[[0,tile.mesh.geometry]])
         tile.mesh=null
       }
       if(tile.mesh)tile.mesh.visible=d2<radius**2
+      else if(d2<(radius+54)**2)stream.request(tile.id,{ground:true,x,z},Math.sqrt(d2))
     }
   }
+  update.prime=(p,range,priority)=>{
+    for(const tile of tiles){
+      const {x,z}=tile,d=Math.hypot(x+tileSize/2-p.x,z+tileSize/2-p.z)
+      if(!tile.mesh&&d<range+tileSize*.71+14)stream.request(tile.id,{ground:true,x,z},priority+d+54)
+    }
+  }
+  return update
 }

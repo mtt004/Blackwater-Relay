@@ -59,8 +59,88 @@ try{
         p.y=g.ground(p)
       }
       switch(shot){
+        case 'tractor':case 'yard':case 'cab':case 'tractorRear':{
+          g.reset(g.tractorYard())
+          if(shot!=='yard'){
+            enter()
+            g.camYaw+=shot==='tractor'?2.32:shot==='cab'?1.71:.28
+            view.zoom=shot==='cab'?.467:.883
+            g.pitch=shot==='cab'?.02:shot==='tractor'?.093:.232
+          }
+          break
+        }
         case 'intro':break
         case 'street':break
+        case 'westend':stand(2205,-516,1.695,-.089);break
+        case 'mill':case 'barn':case 'granary':case 'farmhouse':case 'millgold':{
+          const a=w.farms.find(q=>q.form===({mill:'mill',barn:'dairy',granary:'granary',farmhouse:'cottage',millgold:'mill'})[shot])
+          const d=shot==='mill'||shot==='millgold'?27:22
+          stand(a.x+a.s*d+a.c*8,a.z+a.c*d-a.s*8,a.yaw+Math.PI+.307,shot.startsWith('mill')?-.363:-.191)
+          if(shot==='millgold')g.daylight=.443
+          break
+        }
+        case 'valley':stand(2013,-1312,-1.78,.117);break
+        case 'harvest':stand(2427,-1753,-.294,.15);break
+        case 'farms':tour.start(tour.routes[6]);break
+        case 'pierhead':stand(3690,88,1.31,-.07);break
+        case 'port':tour.start(tour.routes[7]);break
+        case 'dock':case 'dockNight':stand(3415,61,2.64,-.176)
+          if(shot==='dockNight')g.daylight=.054
+          break
+        case 'dock2':stand(3607,-48,-.39,-.115);break
+        case 'customs':{
+          const a=w.depots.find(q=>q.name)
+          stand(a.x+a.s*(a.depth/2+17)-a.c*7,a.z+a.c*(a.depth/2+17)+a.s*7,a.yaw+Math.PI-.28,-.139)
+          break
+        }
+        case 'harbour':case 'shipping':case 'freighter':case 'shippingGold':{
+          const d=w.docks[7]
+          stand(d.x+2,d.z+19,0);enter()
+          const [x,z,yaw,pitch]=shot==='harbour'?[3710,411,-3.03,-.06]:
+            shot==='freighter'?[3522,91,-2.456,-.179]:[3519,236,-3.119,-.157]
+          Object.assign(p,{x,z,yaw,speed:2});Object.assign(p.vehicle,{x,z,yaw,speed:2})
+          g.pitch=pitch;g.camYaw=yaw;p.y=g.ground(p)
+          if(shot==='shippingGold')g.daylight=.439
+          break
+        }
+        case 'parliament':stand(2293,-99,1.92,-.225);break
+        case 'clock':stand(2361,-105,2.808,-.532);break
+        case 'westside':stand(2213,-367,-.034,-.052);break
+        case 'streetshop':{
+          const a=w.city.find(b=>b.form==='brick'&&b.x>2180&&b.z< -460)
+          const d=a.depth/2+2.1
+          stand(a.x+a.s*d,a.z+a.c*d,a.yaw+Math.PI-.53,.037)
+          break
+        }
+        case 'bridge':case 'bridgegold':case 'bridgenight':stand(2520,-147,1.59,-.166)
+          if(shot==='bridgegold')g.daylight=.45
+          if(shot==='bridgenight')g.daylight=.062
+          break
+        case 'exchange':stand(2416,-548,1.61,-.138);break
+        case 'midtown':case 'midnight':case 'storm':
+          stand(2842,-598,1.55,-.211)
+          if(shot==='midnight')g.daylight=.061
+          if(shot==='storm'){g.daylight=.35;g.wetness=.86}
+          break
+        case 'flatiron':stand(2992,-591,-2.23,-.58);break
+        case 'needle':stand(2975,-181,2.382,-.499);break
+        case 'spire':stand(2947,-602,2.54,-.82);break
+        case 'highrise':stand(3014,-407,-.386,-.238);break
+        case 'heath':stand(2484,-999,.662,-.06);break
+        case 'skylineday':case 'skylinegold':case 'skylinenight':
+        case 'alder':case 'lions':case 'upstream':{
+          const d=w.docks[6]
+          stand(d.x+2,d.z+19,0)
+          enter()
+          const [x,z,yaw,pitch]=shot==='alder'?[2602,-311,1.41,-.221]:
+            shot==='upstream'?[2598,-289,-2.98,-.138]:
+            shot==='lions'?[2653,19,3.024,-.187]:[2653,377,2.941,-.114]
+          g.daylight=shot==='skylinenight'?.055:shot==='skylinegold'?.453:1
+          Object.assign(p,{x,z,yaw,speed:2})
+          Object.assign(p.vehicle,{x,z,yaw,speed:2})
+          g.pitch=pitch;g.camYaw=yaw;p.y=g.ground(p)
+          break
+        }
         case 'portrait':g.camYaw+=2.79;g.pitch=.035;view.zoom=.66;break
         case 'profile':g.camYaw+=2.55;g.pitch=.287;view.zoom=.218;break
         case 'head':g.camYaw+=Math.PI;g.pitch=.305;view.zoom=.226;break

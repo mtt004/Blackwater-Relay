@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {black,navy,TAU,sides} from './actorModel.js'
+import {tractor} from './actorTractor.js'
 import {car} from './actorVehicles.js'
 import {boat,animateBoat} from './actorBoat.js'
 import {person,grip} from './actorPeople.js'
@@ -40,7 +41,7 @@ function steering(group,time,steer,occupied){
   const hub=r.steering.rest
   if(!group.pilot){
     const pilot=group.pilot=person('player',0,false)
-    pilot.position.set(hub.x,hub.y-(hub.y<.9?1.447:1.41),-.097)
+    pilot.position.set(hub.x,hub.y-(hub.y<.9?1.447:1.41),hub.z-.541)
     for(const s of sides){
       pilot.rig['thigh'+s].rotation.x=-1.781
       pilot.rig['shin'+s].rotation.x=.491
@@ -59,7 +60,7 @@ function build(kind,seed,far) {
   seed = Math.abs(Math.trunc(seed)) || 0
   const vehicle = kind==='car' || kind==='police'
   const group=vehicle?car(kind==='police',seed,far,driver):
-    kind==='boat'?boat(seed,far):
+    kind==='boat'?boat(seed,far):kind==='tractor'?tractor(seed,far):
     person(kind,seed,far)
   group.name=kind
   if (!far) {
@@ -82,11 +83,15 @@ export function animateActor(group,dt,time,speed,steer=0,siren=false,braking=fal
     steering(group,time,steer,occupied)
     group.phase = (group.phase + dt*speed/r.front1.rest.y)%TAU
     if(r.brakeTop)r.brakeTop.scale.setScalar(braking?1:.0001)
-    const wheelAngle = occupied==='player' ? .59*steer/(1+Math.abs(speed)*.046) : .47*steer
+    if(r.beacon){
+      r.beacon.scale.setScalar(occupied&&sin(time*10)>0?1:.0001)
+      group.rearPhase=((group.rearPhase||0)+dt*speed/r.rear1.rest.y)%TAU
+    }
+    const wheelAngle = occupied==='player' ? (r.beacon?.765:.59)*steer/(1+Math.abs(speed)*.046) : .47*steer
     for (const s of sides) {
       r['front'+s].rotation.set(group.phase,wheelAngle,0,'YXZ')
       r['caliper'+s].rotation.y=wheelAngle
-      r['rear'+s].rotation.x = group.phase
+      r['rear'+s].rotation.x = group.rearPhase??group.phase
       r['brake'+s].scale.setScalar(braking?1:.0001)
       const light = r['light'+s]
       if (light) light.scale.setScalar(siren && Math.sign(Math.sin(19*time))===s ? 1 : .0001)

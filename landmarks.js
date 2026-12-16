@@ -1,3 +1,4 @@
+import {reflectable} from './reflection.js'
 import {Part} from './scenicPart.js'
 import {harbourMaterial} from './harbourAtlas.js'
 import * as T from 'three'
@@ -451,7 +452,7 @@ export function landmarks(scene,w){
     function mesh(part,mat=material){
       const node=new T.Mesh(part.surface(),mat)
       node.castShadow=node.receiveShadow=mat===material
-      add(node)
+      add(reflectable(node))
       return node
     }
     const glowing=part=>mesh(part,illuminated)

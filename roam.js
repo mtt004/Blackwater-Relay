@@ -16,7 +16,11 @@ function itineraries(w){
     ['Falco climb','Five hairpins  ·  uphill',['fork','summit','cairn']],
     ['Wine country','Fast sweepers  ·  loop',['cellar','olive','abbey','vines','terrace','cellar']],
     ['Riviera run','Coast road  ·  traffic',[5,4,3,2,1,0,'esplanade','lagoon','hotel','piazza','wheel']],
-    ['Down from the pass','Mountain descent',['summit','lake','falls','forester','toll',30,31,35]]
+    ['Down from the pass','Mountain descent',['summit','lake','falls','forester','toll',30,31,35]],
+    ['Two bridges','Avenues and embankments',['oxford','exchange','mint','liberty','flatiron','central','sutton','needle','beacon','lion','crescent','crown','oxford']],
+    ['Alder Vale','Orchards and hill roads',['windmill','pool','hay','ale','beck','moor','rowan','chalkhill','windmill']],
+    ['Seaport run','Waterfront and freight yards',['quayWest','reefer','gantry','navy','eastGate','anchor','worksEast','freight','stacks','quayWest']],
+    ['City approach','From Porto to the towers',['quay','elm','ash','cross','duke','oxford','exchange','mint','liberty','flatiron','hall']]
   ]
   return specs.map(([name,info,keys])=>{
     const nodes=keys.map(k=>w.ids[k]??k)
@@ -115,13 +119,17 @@ export class Roam{
     for(let i=1;i<this.line.length;i++)this.distance+=dist(this.line[i-1],this.line[i])
     this.target=this.pin
   }
-  start(route){
+  start(route,free=false){
     const g=this.game,{sim,world,p}=g
     if(sim.stars)return false
     const car=sim.starter
-    const first=route.path.findIndex(v=>dist(v,route.path[0])>15)
+    // Keep both axles beyond the marked crossing, including skew junctions
+    // where the distance from the node to the zebra can exceed 15 m.
+    const start=route.path[0],road=world.roads.find(r=>r.points[0]===start||r.points.at(-1)===start)
+    const beyond=road&&!road.rural?Math.max(16,road.crossings[road.points[0]===start?0:1]+7.2):15
+    const first=route.path.findIndex(v=>dist(v,start)>beyond)
     let spot
-    for(let i=first;i<first+7;i++){
+    for(let i=first;i<first+10;i++){
       const a=pointAt(route.path,i)
       a.x-=Math.cos(a.yaw)*2;a.z+=Math.sin(a.yaw)*2
       if(!world.blocked(a.x,a.z,1.3)&&!world.obstacle?.(a.x,a.z,1.15)&&
@@ -132,7 +140,12 @@ export class Roam{
     Object.assign(car,spot,{parked:true,impact:null,damage:0,hit:0,steer:0,speed:0,slip:0,spin:0})
     g.use()
     if(p.vehicle!==car)return false
+    p.autoHold=true
     this.cancel()
+    if(free){
+      g.toast('Free roam   ·   E to get out',2.5)
+      return true
+    }
     this.run={route,index:1,start:null,elapsed:0,samples:[],prev:this.record.best[route.name]}
     this.line=route.path
     this.target=route.gates[1]

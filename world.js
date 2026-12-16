@@ -1,5 +1,7 @@
 import {expand} from './region.js'
+import {easternParcels} from './parcels.js'
 import {sidewalkProfiles} from './junctions.js'
+import {eastShore,eastHeight,bridges,crossing,bridgeY,easternDistrict,easternPiers,quayDeck} from './east.js'
 
 export const clamp = (n,a,b)=>Math.max(a,Math.min(b,n))
 export function random(seed){
@@ -10,14 +12,17 @@ const smooth=t=>clamp(t,0,1)**2*(3-2*clamp(t,0,1))
 export const beachLine=x=>282+21*sin(x/89)+13*sin(x/38)+46*smooth((-x-250)/180)
   +smooth((-x-628)/170)*(102+36*cos(x/46))-smooth((x-541)/144)*(33+20*cos(x/60))
 export function shore(x,z){
+  if(x>1472)return eastShore(x,z)
   const east=1430-abs(x+9*sin(z/58))+25*cos(z/46)+9*sin(z/17)
   const north=z+1512+36*cos(x/71)+24*sin(x/32)
   const south=beachLine(x)-z
   const headland=x>0?780:550
-  return min(east,north,south,(east+north-headland)/1.42,(east+south-(x>0?148:344))/1.42)
+  const d=min(east,north,south,(east+north-headland)/1.42,(east+south-(x>0?148:344))/1.42)
+  return x<925?d:max(d,eastShore(x,z))
 }
-export function height(x,z,d=shore(x,z)){
+export function bareHeight(x,z,d=shore(x,z)){
   if(d<0)return d*.23
+  if(x>=1650)return eastHeight(x,z,d)
   const ridge=smooth((-z-460)/585)
   const peak=59*Math.exp(-(((x-206)/496)**2+((z+1116)/454)**2))
   const cape=28*Math.exp(-(((x+1090)/268)**2+((z+465)/304)**2))
@@ -25,9 +30,14 @@ export function height(x,z,d=shore(x,z)){
     12*Math.exp(-(((x-315)/226)**2+((z+65)/200)**2))
   const rise=max(0,170-z)
   const country=rise*.028+cape+hills+ridge*(peak+4*sin(x/86)*cos(z/72))+1.9*sin(x/85)*sin(z/71)
-  return smooth(d/23)*1.65+smooth(d/174)*country
+  const y=smooth(d/23)*1.65+smooth(d/174)*country
+  return x<=1080?y:y+(eastHeight(x,z,d)-y)*smooth((x-1080)/570)
 }
-export const bounds={left:-1620,right:1620,top:-1620,bottom:540}
+export function height(x,z,d){
+  const b=crossing(x,z)
+  return b?bridgeY(b,x):quayDeck(x,z,d)??bareHeight(x,z,d)
+}
+export const bounds={left:-1620,right:4428,top:-2208,bottom:600}
 // Signed distance along each dock from its shoreline origin. The inshore
 // landing clears the promenade before a shallow slope down to the boats.
 export const pierDeck=along=>1.457+.34*clamp((-along-13)/10,0,1)
@@ -36,7 +46,11 @@ export function pierApproach(x,z,dock){
   return base+(pierDeck(-28)-base)*smooth((z-dock.z+33)/5)
 }
 export function district(x,z){
+  const bridge=crossing(x,z)
+  if(bridge)return bridge.name
+  if(x>2300&&x<2870&&z> -879&&z<120&&shore(x,z)<0)return 'River Alder'
   if(shore(x,z)<0)return 'Mare Azzurro'
+  if(x>1380||x>1160&&z< -950)return easternDistrict(x,z)
   if(z< -945&&x< -400)return 'Costa Selvaggia'
   if(z< -725&&x> -475&&x<704)return 'Passo del Falco'
   if(x< -622&&z> -201)return 'Riva d’Oro'
@@ -126,13 +140,16 @@ export function makeWorld(){
     return true
   }
   function nearest(x,z){
-    let dist=Infinity,road=null,point=null
+    let dist=Infinity,closest=null,part=0
     for(const s of streets.get(key(x,z))||[]){
       const {p,q}=s,dx=q.x-p.x,dz=q.z-p.z
       const t=clamp(((x-p.x)*dx+(z-p.z)*dz)/(dx*dx+dz*dz),0,1)
       const u=p.x+t*dx,v=p.z+t*dz,d=(x-u)**2+(z-v)**2
-      if(d<dist){dist=d;road=s.road;point={x:u,z:v,yaw:p.yaw,d:p.d+(q.d-p.d)*t}}
+      if(d<dist){dist=d;closest=s;part=t}
     }
+    if(!closest)return {dist,road:null,point:null}
+    const {road,p,q}=closest
+    const point={x:p.x+part*(q.x-p.x),z:p.z+part*(q.z-p.z),yaw:p.yaw,d:p.d+(q.d-p.d)*part}
     return {dist:Math.sqrt(dist),road,point}
   }
   function intersects(b,x,z,r){
@@ -143,7 +160,7 @@ export function makeWorld(){
     for(const o of grid.get(key(x,z))||[])if(intersects(o,x,z,r))return true
     return false
   }
-  const docks=[-429,35,405,-968,1008].map(x=>{
+  const docks=[-429,35,405,-968,1008,...easternPiers].map(x=>{
     let z=150
     while(shore(x,z)>0)z+=.25
     return {x,z}
@@ -154,11 +171,14 @@ export function makeWorld(){
   function pier(x,z,r=0){
     return docks.find(d=>abs(x-d.x)<3.1+r && z>d.z-28-r && z<d.z+27+r)
   }
-  function blocked(x,z,r=.3){return solid(x,z,r)||(shore(x,z)<r&&!pier(x,z,-r))}
+  function drivable(x,z,r=1){
+    return shore(x,z)>=r||!!crossing(x,z,-r-.36)
+  }
+  function blocked(x,z,r=.3){return solid(x,z,r)||(!drivable(x,z,r)&&!pier(x,z,-r))}
   function floor(x,z){
     const dock=pier(x,z)
     if(dock)return pierDeck(z-dock.z)
-    if(z>175)for(const d of docks)if(abs(d.x-x)<2.9&&z<=d.z-28&&z>d.z-33)return pierApproach(x,z,d)
+    if(z>110)for(const d of docks)if(abs(d.x-x)<2.9&&z<=d.z-28&&z>d.z-33)return pierApproach(x,z,d)
     return pavedHeight(x,z)??height(x,z)
   }
   const places=[
@@ -185,7 +205,7 @@ export function makeWorld(){
   }
   function priority(r){return r.region?-1:({shop:5,coast:4,office:3,old:2,port:1})[r.style]||0}
   for(const r of [...roads].sort((a,b)=>priority(b)-priority(a))){
-    if(r.rural)continue
+    if(r.rural||r.zone)continue
     for(let side of [-1,1]){
       if(r.style==='coast'&&side<0)continue
       let cursor=13
@@ -242,6 +262,47 @@ export function makeWorld(){
     return b
   })
   add(grid,campanile,campanile.x,campanile.z,13)
+  // Check the actual frontage against road samples in neighbouring cells.
+  // A large podium can cover an entire lane between its corner samples.
+  function clear(b,margin){
+    const r=hypot(b.width,b.depth)*.5+4
+    for(let i=Math.floor((b.x-r)/cell);i<=Math.floor((b.x+r)/cell);i++)
+      for(let j=Math.floor((b.z-r)/cell);j<=Math.floor((b.z+r)/cell);j++){
+        const k=i*1000+j
+        const objects=grid.get(k)
+        if(objects)for(const a of objects)if(overlaps(a,b))return false
+        const samples=streets.get(k)
+        if(samples)for(const {p,road} of samples){
+          const h=road.width*.5+margin
+          if(intersects(b,p.x,p.z,h))return false
+        }
+      }
+    for(const d of docks){
+      if(abs(d.x-b.x)>r+5)continue
+      for(let z=d.z-28;z>d.z-135;z-=4)if(intersects(b,d.x,z,4))return false
+    }
+    return true
+  }
+  const register=b=>add(grid,b,b.x,b.z,hypot(b.width,b.depth)*.5+8)
+  const east=easternParcels({roads,ids,places,clear,register,shore,height,pier,random})
+  for(const [i,b] of bridges.entries())for(const sign of [-1,1]){
+    register({x:b.x,z:b.z+sign*12.11,width:b.deck*2,depth:.23,c:1,s:0})
+    for(const end of [-1,1]){
+      const x=b.x+end*b.pylon
+      if(i===1){
+        for(const dz of [7.94,12.78])register({x,z:b.z+sign*dz,width:8.65,depth:.85,s:0,c:1})
+      }else register({x,z:b.z+sign*b.foot,width:4.45,depth:5.2,s:0,c:1})
+    }
+  }
+  // Store yard locations independently of the renderer. The vehicle can
+  // subsequently leave the yard without leaving a static collider behind.
+  const tractors=[]
+  for(const b of east.farms){
+    if(b.form!=='dairy'&&b.form!=='granary')continue
+    const x=b.x+b.s*(b.depth/2+6)+b.c*5.7,z=b.z+b.c*(b.depth/2+6)-b.s*5.7
+    if(!solid(x,z,3.3)&&clearOfRoads(x,z,5))
+      tractors.push({x,z,yaw:b.yaw+1.16,seed:304+tractors.length})
+  }
   const market=places.find(b=>b.type==='market')
   const courts=[market,...pavilions]
   const paving=new Map()
@@ -273,6 +334,6 @@ export function makeWorld(){
   }
   const spawn={x:-11,z:140.45,yaw:1.47}
   return {nodes,roads,walks,ids,lots,pavilions,courts,pavedHeight,courtY,docks,moorings,places,campanile,spawn,
-    blocked,solid,nearest,clearOfRoads,height:floor,pier,shore,
-    seaLimit:2150,seaCenter:{x:0,z:-425}}
+    blocked,solid,drivable,nearest,clearOfRoads,height:floor,pier,shore,bridges,tractors,...east,
+    seaLimit:3420,seaCenter:{x:1370,z:-778}}
 }

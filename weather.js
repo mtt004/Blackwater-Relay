@@ -1,3 +1,4 @@
+import {reflectable} from './reflection.js'
 import * as T from 'three'
 import {random} from './world.js'
 
@@ -113,6 +114,7 @@ function sky(uniforms){
         #include <colorspace_fragment>
       }`
   }))
+  reflectable(shell)
   shell.frustumCulled=false
   shell.renderOrder=900
   return shell
