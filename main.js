@@ -1,3 +1,5 @@
+import {travelHUD} from './transitHud.js'
+import {transportMap} from './transitMap.js'
 import {FramePacer} from './frameBudget.js'
 import {journal} from './journal.js'
 import {discoveryAtSea,diveHint} from './diveSites.js'
@@ -88,6 +90,8 @@ function show(next){
   for(let id of ['intro','hud','menu','map','journal','arrest'])$(id).hidden=next!==id
   game.keys.clear()
   if(next==='map'){
+    if(game.transport.railState)game.railMap=true
+    $('network').parentNode.scrollTop=0
     updateAtlas()
     if(!sim.economy)view.prepareMap()
     if(!sim.stars)view.prime(tour.routes[5].path[8],1800)
@@ -174,8 +178,11 @@ function conditions(dt){
   const rain=config.weather==='Changing'?clamp((Math.sin(clock*.029-2.7)-.48)*2.5,0,1):Number(config.weather==='Rain')
   game.wetness+=(rain-game.wetness)*(1-Math.exp(-dt*(config.weather==='Changing'?.48:2)))
 }
+const updateTransport=transportMap(game,drawMap,play,updateAtlas)
 function updateAtlas(){
+  updateTransport()
   drawMap(true)
+  $('guide').hidden=!!game.railMap
   $('mapText').textContent=sim.stars?'Travel locked during a pursuit':'Fast travel'
   $('travel').hidden=$('routes').hidden=!!sim.stars
   const h=sim.harbour
@@ -300,6 +307,7 @@ window.addEventListener('keydown',e=>{
   if(key==='KeyJ'){screen==='journal'?close():game.openJournal();return}
   if(key==='KeyM'){screen==='map'?close():show('map');return}
   if(screen!=='hud')return
+  if(game.transport.key(key)){e.preventDefault();return}
   if(key==='KeyX'&&(p.scope||p.ride)){game.life.endView();return}
   if(key==='KeyX'&&p.deck&&p.mode==='foot'&&!p.cabin){
     if(!goOverboard(game))game.toast('Use a clear side rail on the main deck at low speed')
@@ -401,12 +409,13 @@ function hud(){
   }
   const target=game.candidate()
   const nearLand=world.shore(p.x,p.z)>-5||world.pier(p.x,p.z,5)
-  const boarding=p.swim?discoveryAtSea(game)||swimmingAction(game):game.life.action()||boardingAction(game)
+  const boarding=p.metro||p.mode==='plane'?null:p.swim?discoveryAtSea(game)||swimmingAction(game):game.life.action()||boardingAction(game)
   const action=boarding?boarding.title:p.deck?'':p.vehicle?(Math.abs(p.speed)<2.3?(p.mode==='boat'?(nearLand?'Step ashore':'Swim'):p.vehicle.kind==='tractor'?'Dismount tractor':p.vehicle.hydro?.depth>.69?'Escape vehicle':onBridge(p,3.04)?'Clear span to park':'Exit vehicle'):''):
     target?(target.kind==='boat'?'Board motorboat':target.kind==='tractor'?'Drive tractor':target===sim.starter?'Enter your car':target.owned?'Enter car':'Steal vehicle'):''
   const hint=p.swim&&!action?(p.swim.submerged?'<kbd>Space</kbd> Surface':'<kbd>X</kbd> Dive   &nbsp; <kbd>Shift</kbd> Swim faster'):helm?'<kbd>E</kbd> Leave helm   &nbsp; <kbd>V</kbd> View   &nbsp; <kbd>B</kbd> Dock':action?'<kbd>E</kbd> '+action:''
   if($('hint').dataset.current!==hint){$('hint').innerHTML=hint;$('hint').dataset.current=hint}
-  $('msg').textContent=sim.warning||game.message||(p.vehicle?.hydro?.stalled?'Engine flooded   ·   E to escape':'')||(helm&&p.deck.blocked)||sim.harbour.info(p)||diveHint(game)||game.life.hint()||(helm&&p.deck.docked?(p.deck.side<0?'Hold S to reverse out':'Hold W to leave the berth'):'')||(!action&&deckHint(game)||'')
+  $('msg').textContent=sim.warning||game.message||(p.metro||p.mode==='plane'?'':(p.vehicle?.hydro?.stalled?'Engine flooded   ·   E to escape':'')||(helm&&p.deck.blocked)||sim.harbour.info(p)||diveHint(game)||game.life.hint()||(helm&&p.deck.docked?(p.deck.side<0?'Hold S to reverse out':'Hold W to leave the berth'):'')||(!action&&deckHint(game)||''))
+  travelHUD(game)
 }
 function measure(dt){
   if(config.adaptive&&view.frame>10&&screen==='hud')view.adapt(dt)

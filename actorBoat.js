@@ -1,3 +1,4 @@
+import {motorStations as stations} from './marine.js'
 import * as T from 'three'
 import {Model,instantiate,material,paint,glass,chrome,steel,black,rubber,ivory,sides,TAU} from './actorModel.js'
 import {person,grip} from './actorPeople.js'
@@ -12,17 +13,6 @@ const hub=new T.Vector3(seatX,1.335,-.157)
 const axle=new T.Vector3(0,-.393,.92).normalize()
 const wheelRadius=.164
 
-// Cross sections from transom to stem. Each row pairs the outer gunwale
-// [half beam, length, sheer] with the corresponding inner cockpit edge.
-const stations=[
-  [.933,-2.409,.755,.82,-2.18],[1.043,-2.373,.755,.892,-2.129],
-  [1.115,-2.265,.758,.946,-2.034],[1.181,-1.46,.783,1.008,-1.46],
-  [1.232,-.516,.814,1.052,-.516],[1.25,.38,.853,1.053,.148],
-  [1.219,.82,.869,1.011,.341],[1.153,1.35,.909,.926,.376],
-  [1.033,1.805,.943,.718,.396],[.827,2.247,.977,.517,.417],
-  [.521,2.622,1.006,.347,.428],[.19,2.878,1.026,.211,.44],
-  [.064,2.937,1.03,.113,.444],[0,2.948,1.031,0,.448]
-]
 function outline(half){
   const other=half.slice(0,-1).reverse().map(([x,a,b,inner,z])=>
     inner===undefined?[-x,a,b]:[-x,a,b,-inner,z])
@@ -190,7 +180,7 @@ function motor(m){
   }
   m.joint('motor',0,.402,-2.565)
   const shell=(h,w,d,z,shade)=>rim(0,h,z,w,d,shade,m.far?6:12)
-  m.loft(graphite,[shell(-.503,.073,.142,-2.716),shell(.239,.15,.182,-2.726),
+  m.loft(graphite,[shell(-.72,.057,.128,-2.693),shell(-.503,.073,.142,-2.716),shell(.239,.15,.182,-2.726),
     shell(.424,.202,.234,-2.738),shell(.565,.287,.324,-2.778)])
   const cap=shell(.675,.302,.34,-2.788)
   m.loft(black,[shell(.553,.291,.327,-2.778),cap])
@@ -201,6 +191,11 @@ function motor(m){
   m.loft(paint,[shell(.691,.306,.347,-2.788),shell(.731,.308,.347,-2.789)])
   m.decal(0xffffff,[[.16,.878,-3.132],[-.16,.878,-3.132],[-.16,.796,-3.132],[.16,.796,-3.132]],517,667,488,120)
   for(const z of [-2.924,-2.865,-2.806,-2.747])m.box(black,0,1.086,z,.314,.009,.027)
+  m.bar(steel,[0,-.703,-2.55],[0,-.703,-2.844],.051)
+  for(let i=0;i<3;i++){
+    const angle=i*Math.PI*2/3
+    m.bar(chrome,[0,-.703,-2.781],[.164*Math.sin(angle),-.703+.164*Math.cos(angle),-2.814],.023)
+  }
   m.box(steel,0,.347,-2.88,.236,.104,.121)
 }
 

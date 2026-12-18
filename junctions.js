@@ -1,3 +1,4 @@
+import {entranceApproach} from './railNetwork.js'
 const {sin,cos,PI,abs}=Math
 export const walkEdges=[-.04,.025,.26,3.5,5.5,5.58]
 
@@ -111,7 +112,7 @@ export function signalSite(w,road,dir,signals){
         const offset=side*dir*(road.width/2+margin)
         const x=p.x+p.c*offset,z=p.z-p.s*offset
         if((x-w.nodes[node].x)*sin(yaw)+(z-w.nodes[node].z)*cos(yaw)>cross+2.16)continue
-        if(!w.clearOfRoads(x,z,.39)||w.solid(x,z,.42))continue
+        if(!w.clearOfRoads(x,z,.39)||w.solid(x,z,.42)||entranceApproach(x,z,.36))continue
         if(d<0){
           const {dist,road:near}=w.nearest(x,z)
           if(!near||dist>near.width/2+2.2)continue

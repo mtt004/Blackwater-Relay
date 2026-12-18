@@ -98,7 +98,7 @@ export function streets(scene,w){
   function update(p,range,wet=0,day=1){
     updateTerrain(p,range)
     updateHorizon(p,range)
-    condition(wet,day)
+    condition(wet,day,p)
     if(previous===range&&(p.x-lastX)**2+(p.z-lastZ)**2<2.1**2&&!work)return
     lastX=p.x;lastZ=p.z;previous=range
     const edge=range+size*Math.SQRT1_2+16

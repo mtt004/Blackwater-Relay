@@ -75,6 +75,17 @@ export function lighting(scene,renderer,world){
     renderer.toneMappingExposure=.88+night*.24+rain*.05
     uniforms.tint.value.copy(sun.color).multiplyScalar(dawn*(1-.97*rain))
     setWindowLight(.85*night+.17*rain,day,rain)
+    const transport=game?.transport
+    const shelter=transport?.shelter||0
+    if(shelter){
+      // Blend indirect light from the canopy and ceiling fittings with
+      // the local sky. Retain weather, exposure and the main shadow map.
+      sun.intensity*=1-.94*shelter
+      fill.intensity+=(2.47-fill.intensity)*shelter
+      fill.color.lerp(tmp.set(0xfff9eb),shelter*.87)
+      fill.groundColor.lerp(tmp.set(0xc6cfd1),shelter*.85)
+      scene.environmentIntensity*=1-.69*shelter
+    }
     const shadow=sun.shadow
     if(q.shadow!==shadow.mapSize.x||q.span!==shadow.camera.right){
       shadow.mapSize.setScalar(q.shadow)
@@ -93,7 +104,8 @@ export function lighting(scene,renderer,world){
     }
     scene.fog.far=q.range*(1.01-.36*rain)
     scene.fog.near=q.range*(.27-.16*rain)
-    weather(q)
-    ocean(renderer,camera,scene,p,q,frame,game)
+    weather(q,shelter>.19||p.inside||p.cabin||
+      transport?.plane&&transport.airView!==0)
+    if(!transport?.enclosed)ocean(renderer,camera,scene,p,q,frame,game)
   }
 }

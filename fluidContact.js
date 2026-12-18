@@ -164,6 +164,20 @@ export function couple(grid,pose,dt,flow,fill=1){
     volumeContact(grid,pose,part,seed,decay,fill,radius)
     surfaceContact(grid,pose,part,dt,decay,fill,radius,flow)
   }
+  const a=pose.actuator
+  if(a?.area>0){
+    // Equal and opposite impulse of any immersed actuator. Momentum theory
+    // T = 2 rho A vi (V + vi) gives the induced velocity and mixing power.
+    const f=sqrt(a.fx*a.fx+a.fz*a.fz)
+    const induced=sqrt(a.speed*a.speed*.25+f/(2*rho*a.area))-a.speed*.5
+    const transfer=dt/rho*exp(-max(0,a.depth)*decay)
+    const count=min(8,max(1,ceil(a.speed*dt/grid.dx)))
+    for(let j=0;j<count;j++){
+      const u=(j+.5)*dt/count,k=transfer/count
+      grid.put(a.x-pose.velocity.x*u,a.z-pose.velocity.z*u,max(radius,sqrt(a.area)),
+        0,-a.fx*k,-a.fz*k,induced*f*k*.086)
+    }
+  }
   if(pose.volumeWet>1e-10)pose.buoyancyCenter.multiplyScalar(1/pose.volumeWet)
   return pose
 }

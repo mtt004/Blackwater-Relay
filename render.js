@@ -1,3 +1,5 @@
+import {airportView} from './airportView.js'
+import {railwayView} from './railView.js'
 import {floatingPose} from './waterBodies.js'
 import {swimFloor} from './diveSites.js'
 import {interiors} from './interiors.js'
@@ -208,12 +210,12 @@ function actors(scene,game){
       }else for(const model of entry)if(model)model.visible=false
     }
     for(let a of live){
-      if(a===p&&(p.vehicle||game.hideAvatar))continue
+      if(a===p?(p.vehicle||game.hideAvatar):game.transport.enclosed)continue
       const d=Math.hypot(a.x-camera.position.x,a.z-camera.position.z)
       const boat=a.kind==='boat',tractor=a.kind==='tractor',car=tractor||a.kind==='car'||a.kind==='police'
       if(d>(boat?q.range:car?min(q.range,224):min(q.range*.7,149)))continue
       const jump=a===p?game.jump:0
-      let y=boat?0:a===p&&(p.deck||p.swim||p.inside)?p.y:floorAt(game.world,a.x,a.z).y+jump
+      let y=boat?0:a.stair?a.stairY:a===p&&(p.deck||p.swim||p.inside||p.metro)?p.y:floorAt(game.world,a.x,a.z).y+jump
       sphere.center.set(a.x,y+1,a.z);sphere.radius=boat?4:car?3:1.55
       if(d>(q.economy?9:19)&&a!==p&&a!==p.vehicle&&!frustum.intersectsSphere(sphere))continue
       const entry=pool.get(a)||[]
@@ -335,14 +337,21 @@ export class View{
     this.glazing=shopMirror(game.world)
     this.roadLight=roadLight()
     this.output=optics(this.renderer)
-    this.updateProps=streetLife(scene,game.world,game.sim)
-    this.updateStreets=streets(scene,game.world)
-    this.buildings=architecture(scene,game.world)
+    // Spatial occlusion only. The city, portals, actors and trains share a
+    // scene, the player camera, the same lights and the same output pass.
+    const exterior=this.exterior=new T.Group()
+    exterior.name='City surface'
+    scene.add(exterior)
+    this.updateProps=streetLife(exterior,game.world,game.sim)
+    this.updateStreets=streets(exterior,game.world)
+    this.buildings=architecture(exterior,game.world)
     this.actors=actors(scene,game)
-    this.interiors=interiors(scene,game)
-    this.landmarks=landmarks(scene,game.world)
-    this.districts=districts(scene,game.world,this.updateStreets)
-    this.guidance=guidance(scene,game)
+    this.railView=railwayView(scene,game)
+    this.airports=airportView(exterior,game)
+    this.interiors=interiors(exterior,game)
+    this.landmarks=landmarks(exterior,game.world)
+    this.districts=districts(exterior,game.world,this.updateStreets)
+    this.guidance=guidance(exterior,game)
     this.marineLife=marineLife(scene,game)
     this.frame=0
     this.zoom=1
@@ -397,10 +406,16 @@ export class View{
   draw(dt,intro=false){
     const {camera,scene,renderer,renderQ:q,game}=this,{p,world:w}=game
     const t=game.sim.time
-    game.hideAvatar=false
+    game.hideAvatar=!!game.transport.plane
+    const enclosed=!intro&&game.transport.enclosed
+    this.exterior.visible=!enclosed
+    this.railView(p,dt,q)
+    if(!enclosed)this.airports.update(p,q,dt)
     if(intro){
       camera.position.set(25+sin(t*.04)*4,7.8+cos(t*.06)*.9,344)
       camera.lookAt(22,4,225)
+    }else if(game.transport.plane){
+      this.airports.camera(camera)
     }else if(p.mode==='ship'){
       const ship=p.deck,yaw=game.camYaw+(game.keys.has('KeyC')?PI:0)
       const x=sin(yaw),z=cos(yaw)
@@ -476,11 +491,13 @@ export class View{
       let range=(boat?10.8:tractor?9.84:car?7.45:p.cabin?2.72:4.13)*this.zoom+abs(p.speed)*.044
       const side=p.vehicle||p.deck?0:.43
       const x=p.x-cz*side,z=p.z+sx*side,y=p.y+(tractor?2.45:p.vehicle?1.33:1.42)-game.jump*.56
-      const entry=p.mode==='foot'&&!p.deck&&(p.inside||game.life.nearestDoor(p))
+      const entry=p.mode==='foot'&&!p.metro&&!p.deck&&(p.inside||game.life.nearestDoor(p))
       let doorway=false
       for(let r=.26;r<=range;r+=.22){
         const a=x-sx*r*cos(pitch),b=z-cz*r*cos(pitch)
-        if(entry){
+        if(p.metro){
+          if(!game.transport.clear(a,b,true)){range=max(.18,r-.247);break}
+        }else if(entry){
           const clear=passage(entry,a,b,p,.196)
           if(clear===false||clear===undefined&&w.solid(a,b,.25)){range=max(.22,r-.26);break}
           if(clear&&localPoint(entry,{x:a,z:b}).v>entry.edge-.41)doorway=true
@@ -495,13 +512,18 @@ export class View{
         const h=p.inside?floorHeight(p):entry.floor
         camera.position.y=min(camera.position.y,h+(doorway||p.elevator||p.lobby?2.78:entry.head-.51))
       }
-      if((p.deck||entry)&&range<1.34){
+      if((p.deck||entry||p.metro)&&range<(p.metro?.84:1.34)){
         game.hideAvatar=true
         camera.position.set(p.x,p.y+1.589,p.z)
       }
       const ground=p.deck||p.inside?p.y-game.jump:boat&&w.shore(camera.position.x,camera.position.z)<0?0:w.height(camera.position.x,camera.position.z)
-      camera.position.y=max(camera.position.y,ground+.55,.7)
-      if(!p.vehicle&&!p.deck&&!p.inside)for(const vehicle of game.sim.cars){
+      if(p.metro){
+        const r=game.transport.railState
+        const y=game.transport.floor(camera.position.x,camera.position.z)
+        const headroom=r.train?1.836:r.lift?2.19:r.stage==='hall'?2.143:4.674
+        camera.position.y=clamp(camera.position.y,y+.32,y+headroom)
+      }else camera.position.y=max(camera.position.y,ground+.55,.7)
+      if(!p.vehicle&&!p.deck&&!p.inside&&!p.metro)for(const vehicle of game.sim.cars){
         const dx=x-vehicle.x,dz=z-vehicle.z
         const back=dx*sx+dz*cz
         if(back<=0||back>range+2)continue
@@ -509,13 +531,21 @@ export class View{
         if(cross<1.9)camera.position.y=max(camera.position.y,y+clamp((1.9-cross)*1.2,0,1.65))
       }
       const up=max(0,-pitch-.122)
-      if(entry&&range<1.34)camera.lookAt(p.x+sx,camera.position.y-Math.tan(pitch),p.z+cz)
+      if((entry&&range<1.34)||(p.metro&&range<.84))camera.lookAt(p.x+sx,camera.position.y-Math.tan(pitch),p.z+cz)
       else camera.lookAt(x+sx*1.7,y-.13+(range*cos(pitch)+1.7)*Math.tan(up),z+cz*1.7)
     }
     const fov=T.MathUtils.damp(camera.fov,p.scope?clamp(37*this.zoom,14,68):(game.firstPerson&&!intro&&p.mode!=='ship'?71:61)+(intro?0:min(10,abs(p.speed)*.29)),4,dt)
     if(abs(camera.fov-fov)>.001){camera.fov=fov;camera.updateProjectionMatrix()}
     camera.updateMatrixWorld()
     const focus=intro?camera.position:p
+    if(enclosed){
+      this.actors(camera,q,dt)
+      renderer.info.reset()
+      this.light(focus,q,t,this.frame,game,camera)
+      this.output(scene,camera,q,game.daylight)
+      this.frame++
+      return
+    }
     this.interiors(focus,t,game)
     if(p.swim?.submerged&&!intro){
       this.actors(camera,q,dt)

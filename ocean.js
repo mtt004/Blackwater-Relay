@@ -100,32 +100,47 @@ export function boatStep(p,t,dt,throttle,right,brake,rain,water){
   if(h.y<bottom+rest.y+rest.draft){h.y=bottom+rest.y+rest.draft;h.vy=max(0,h.vy)}
   h.depth=max(0,-bottom)
   h.wet=clamp(immersion/V0)
-  const wet=clamp((support+lift)/(mass*gravity),.08,1)
+
   let pitch=0,roll=0
   if(fluid&&immersion>.002){
     const X=fluid.buoyancyCenter.x-fluid.center.x,Z=fluid.buoyancyCenter.z-fluid.center.z
     pitch=h.pitch-(X*s+Z*c-rest.bow)*immersion/max(rest.pitch,.01)
     roll=h.roll+(X*c-Z*s-rest.beam)*immersion/max(rest.roll,.01)
   }
-  const trim=(.024+.049*abs(throttle))*planing
+  const trim=(.012+.03*abs(throttle))*planing*h.wet
   angular(h,clamp(pitch,-.174,.174)-trim,clamp(roll,-.28,.28)+clamp(p.spin*f*.033,-.203,.203),dt,6.4)
   p.braking=brake||v*throttle<-.3
   p.accelerator=towards(p.accelerator,brake?0:throttle,dt*(throttle?2.92:5.28))
   p.steer=towards(p.steer,-right,dt*(right?3.2:5.25))
-  const force=clamp(p.accelerator,-.59,1)*min(4980,83700/max(1,sp))*wet
+  // Propulsion depends on how much of the propeller disc is immersed.
+  // Planing lift alone says little about propeller ventilation.
+  const drive=h.actuator??={area:Math.PI*.171**2}
+  drive.x=p.x-2.78*s;drive.z=p.z-2.78*c
+  // Use the incoming free surface at the disk. Its own pressure drop is
+  // already represented by the actuator impulse in the disturbance field.
+  drive.depth=incidentHeight(drive.x,drive.z,t,rain,water)-(h.y-.703*cos(h.pitch)+2.78*sin(h.pitch))
+  const q=clamp(drive.depth/.171,-1,1)
+  const wet=.5+(Math.asin(q)+q*sqrt(max(0,1-q*q)))/Math.PI
+  const reverseLimit=.59*clamp((f+6.4)*.74)
+  const force=clamp(p.accelerator,-reverseLimit,1)*min(4980,83700/max(1,sp))*wet
+  drive.fx=force*sin(p.yaw-p.steer*.42);drive.fz=force*cos(p.yaw-p.steer*.42)
+  drive.speed=sp
   const pressure=fluid?max(0,-sign(f)*(fluid.force.x*s+fluid.force.z*c)):0
   const friction=.5*rho*.0039*rest.area*h.wet*sp*sp
   const drag=pressure+friction+51*sp
   h.relative=f;h.thrust=force;h.drag=sign(f)*drag
   h.displaced=immersion
-  const waveSlope=-pitch
+  // Integrated panel drag already includes the inclined wetted surface.
+  // Applying hull trim as a second uphill slope would double count it.
   const retard=drag/mass+(brake?4.94:0)+shallow*(.87+2.1*sp)
-  const forward=towards(v+dt*(force/mass-gravity*waveSlope),ux,retard*dt)
+  const forward=towards(v+dt*force/mass,ux,retard*dt)
   const rudder=p.steer*clamp((f+.98*p.accelerator)*.184,-1,1)*(.652-.151*planing)
   p.spin+=(rudder-p.spin)*(1-exp(-dt*3.05))
   const lateral=towards(u,0,dt*(1.42*abs(u)+.62*u*u+shallow*2.8))+uz
   const a0=p.spin*dt
-  p.speed=clamp(forward*cos(a0)+lateral*sin(a0),-6.1,24)
+  // Propulsion is limited by available power. Do not clamp momentum
+  // imparted by a collision to the boat's powered speed in reverse.
+  p.speed=forward*cos(a0)+lateral*sin(a0)
   p.slip=lateral*cos(a0)-forward*sin(a0)
   p.lean=0
 }
@@ -193,11 +208,15 @@ export function waterDrag(p,h,dt){
 // Integrate pressure over eight strips of waterplane. The still-water
 // displacement term cancels gravity, leaving pressure due to the wave,
 // trim, heel and heave at each strip. A long keel spans several crests.
+export function hydrostatics(q){
+  const draft=q.draft??(q.cargo?5.44:q.cutter?1.94:2.13)
+  const block=q.block??(q.cargo?.759:q.cutter?.465:.623)
+  const mass=q.mass??rho*q.depth*q.width*draft*block
+  return {draft,mass}
+}
 export function displacement(q,t,dt,rain=0,water){
-  const draft=q.cargo?5.44:q.cutter?1.94:2.13
-  const cb=q.cargo?.759:q.cutter?.465:.623
+  const {mass,draft}=hydrostatics(q)
   const beam=q.width,length=q.depth
-  const mass=rho*length*beam*draft*cb
   const area=length*beam*(q.cargo?.91:q.cutter?.714:.804)
   const Ixx=mass*(length*.277)**2,Izz=mass*(beam*.413)**2
   const moored=q.docked||q.landing||q.ramp>.4

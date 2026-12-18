@@ -1,6 +1,7 @@
 import {localPoint} from './marine.js'
 import {publicDoors,insidePosition,roomStation,wheelRide} from './venues.js'
-import {fields} from './landuse.js'
+import {airfieldReserve} from './airfields.js'
+import {fields,cropRegion} from './landuse.js'
 import {diveSites,closestSite} from './diveSites.js'
 
 const {max,min,abs,hypot,floor,round,PI,sin,cos}=Math
@@ -23,7 +24,7 @@ function within(poly,x,z){
   return inside
 }
 export function fieldAt(x,z){
-  if(x<1170||x>4140||z> -588||z< -2030)return
+  if(!cropRegion(x,z)||airfieldReserve(x,z,6))return
   return fields().find(a=>abs(x-a.x)<192&&abs(z-a.z)<162&&within(a.points,x,z))
 }
 export const cellKey=(x,z)=>floor(x/3.5)*10000+floor(z/3.5)
@@ -349,7 +350,7 @@ export class IslandLife{
   }
   action(){
     const g=this.g,p=g.p
-    if(p.mode!=='foot'||p.deck||p.swim)return
+    if(p.mode!=='foot'||p.deck||p.swim||p.metro)return
     if(p.scope||p.ride)return {title:'Take a photo',run:()=>{
       if(p.ride&&sin(p.ride.angle)<-.36)return g.toast('Wait for the gondola to clear the platform')
       this.photo=p.inside

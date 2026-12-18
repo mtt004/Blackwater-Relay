@@ -1,8 +1,9 @@
+import {MarineDynamics} from './marineDynamics.js'
 import {displacement} from './ocean.js'
 import {rescueCutter,rescueStep,patrolSamples} from './rescue.js'
-import {cargoFleet,stepCargo,intersects,helmStep,crewPilot} from './shipping.js'
+import {cargoFleet,stepCargo,helmStep,crewPilot} from './shipping.js'
 import {bridges} from './east.js'
-import {terminals,localPoint,worldPoint,nearHull} from './marine.js'
+import {terminals,localPoint,worldPoint} from './marine.js'
 
 const {abs,atan,sin,cos,sqrt,min,max,hypot}=Math
 const smooth=t=>t<=0?0:t>=1?1:t*t*(3-2*t)
@@ -46,6 +47,7 @@ export class Harbour{
     this.cutter=rescueCutter()
     this.ships=cargoFleet(world)
     this.vessels=[this.ferry,this.cutter,...this.ships]
+    this.contacts=new MarineDynamics(world)
     this.departures=0;this.nextCall=63
     this.bridge={phase:'road',gates:0,lift:0,elapsed:0,cycles:0}
   }
@@ -81,7 +83,7 @@ export class Harbour{
         if(!this.request){this.set('road');break}
         // Occupancy interlock. Check both footways, both directions, parked
         // cars and pursuit units. A passenger or boat below is not on the road.
-        if(h.elapsed<3.2||!p.deck&&p.mode!=='boat'&&!p.swim&&onBridge(p,p.mode==='car'?2.89:.59))break
+        if(h.elapsed<3.2||!p.deck&&!p.metro&&!p.ride&&p.mode!=='plane'&&p.mode!=='boat'&&!p.swim&&onBridge(p,p.mode==='car'?2.89:.59))break
         if(sim.cars.some(c=>!c.taken&&onBridge(c,2.87))||sim.people.some(a=>onBridge(a,.59)))break
         this.set('securing')
         break
@@ -123,9 +125,11 @@ export class Harbour{
       if(a.retry<=0)this.returnToCrew(sim.world,a)
     }
     this.controls(sim,p,dt)
+    this.contacts.begin(this)
     stepCargo(this,sim.world,p,sim.time,dt)
     this.sail(sim,p,dt)
     rescueStep(this,sim.world,p,this.cutter,sim.time,dt)
+    this.contacts.finish(this,sim,p,dt)
     for(const a of this.vessels){
       // Only visible ships and vessels under the player's control require
       // every wave sample. Offshore schedules still run independently.
@@ -154,9 +158,6 @@ export class Harbour{
     f.speed+=max(-1.27*dt,min(.87*dt,limit-f.speed))
     const dist=min(max(0,stop),f.speed*dt*f.c)
     const pose=ferryPose(f.z+dist*f.dir)
-    // Give the small craft a chance to back out. Never drive through the player.
-    f.obstructed=(p.mode==='boat'||p.swim)&&nearHull({...f,...pose},p.x,p.z,3.17)
-    if(f.obstructed||this.vessels.some(a=>a!==f&&intersects({...pose,width:f.width,depth:f.depth},a,1.94))){f.speed=0;return}
     Object.assign(f,pose)
     if(stop<.003)f.speed=0
     if(abs(f.z-end.z)<.003){
@@ -166,14 +167,12 @@ export class Harbour{
   }
   info(p){
     const {bridge:h,ferry:f,cutter:c}=this
-    if(c.obstructed&&p.mode==='boat')return 'Rescue cutter waiting  ·  Move clear of the channel'
     if(c===p.deck&&!c.helm){
       if(c.docked)return c.name+'   ·   Departing in '+Math.ceil(c.wait)+' s'
       if(c.mast<.88)return 'Exchange Bridge  ·  Radar mast lowered'
     }
-    if(f.obstructed&&p.mode==='boat')return 'Ferry waiting  ·  Move clear of the channel'
     if(p.deck===f&&f.landing)return f.landing.name+'  ·  Departing in '+Math.ceil(f.wait)+' s'
-    if(h.phase==='warning'&&!p.deck&&p.mode!=='boat'&&onBridge(p,2.89))
+    if(h.phase==='warning'&&!p.deck&&!p.metro&&!p.ride&&p.mode!=='plane'&&p.mode!=='boat'&&onBridge(p,2.89))
       return 'Bridge lift requested  ·  Clear the span for river traffic'
     if(this.closed&&(p.deck===f||p.deck===c||hypot(p.x-b.x,p.z-b.z)<148))
       return 'Lion Bridge  ·  '+({warning:'Clearing traffic',securing:'Gates closing',raising:'Lifting',

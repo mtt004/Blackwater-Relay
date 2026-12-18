@@ -1,3 +1,4 @@
+import {nearStation} from './railNetwork.js'
 import * as T from 'three'
 import {texture} from './assets.js'
 import {bounds} from './world.js'
@@ -138,10 +139,11 @@ function streetMaterial(uniforms,key,scale,strength){
       uniform sampler2D streetLight,repair,mirrorMap;
       uniform mat4 mirrorMatrix;
       uniform float wet,night,mirrorLight;
+      uniform vec4 railCut;
       varying vec3 worldPoint;
       varying vec2 roadCoords;
     `+shader.fragmentShader
-      .replace('#include <map_fragment>',lighting+(asphalt?tarColour:stoneColour))
+      .replace('#include <map_fragment>',stairwell+lighting+(asphalt?tarColour:stoneColour))
       .replace('#include <color_fragment>','')
       .replace('#include <normal_fragment_maps>',relief)
       .replace('#include <opaque_fragment>',sheen+'\n#include <opaque_fragment>')
@@ -202,6 +204,10 @@ const wetPaint=`
     vec3 mirror=texture2D(mirrorMap,uv+vec2(0.,(flecks-.1)*.09)).rgb;
     outgoingLight=mix(outgoingLight,mirror,mirrorLight*visible*(.02+sheen*skim*skim));
   }`
+const stairwell=`
+  vec2 opening=worldPoint.xz-railCut.xy;
+  if(abs(dot(opening,railCut.zw))<1.93&&abs(dot(opening,vec2(-railCut.w,railCut.z)))<4.326)discard;
+`
 function groundMaterial(uniforms,key,colour){
   const mat=new T.MeshLambertMaterial({vertexColors:true,map:key==='paint'?streetDecals():texture(key)})
   mat.customProgramCacheKey=()=>'ground-'+key
@@ -217,9 +223,10 @@ function groundMaterial(uniforms,key,colour){
       uniform sampler2D mirrorMap;
       uniform mat4 mirrorMatrix;
       uniform float wet,night,mirrorLight;
+      uniform vec4 railCut;
       varying vec3 worldPoint;
     `+shader.fragmentShader
-      .replace('#include <map_fragment>',lighting+colour)
+      .replace('#include <map_fragment>',stairwell+lighting+colour)
       .replace('#include <color_fragment>','diffuseColor.rgb*=1.-wet*.24;')
       .replace('#include <fog_fragment>',key==='grass'?`
         float lowMist=smoothstep(fogNear,fogFar,vFogDepth);
@@ -235,7 +242,7 @@ function groundMaterial(uniforms,key,colour){
 }
 
 export function surfaces(w){
-  const uniforms={wet:{value:0},night:{value:0},streetLight:{value:streetAtlas(w)}}
+  const uniforms={railCut:{value:new T.Vector4(9000,9000,1,0)},wet:{value:0},night:{value:0},streetLight:{value:streetAtlas(w)}}
   uniforms.landUse={value:landMask(w)}
   uniforms.slabsGround={value:texture('slabs')}
   for(const key of ['repair','scree','beach','rock'])uniforms[key]={value:texture(key)}
@@ -247,7 +254,12 @@ export function surfaces(w){
   const asphalt=streetMaterial(uniforms,'tar',4.87,.53)
   const stone=streetMaterial(uniforms,'slabs',2.65,.74)
   const cobble=streetMaterial(uniforms,'cobbles',2.26,1.17)
-  function condition(wet,day){
+  function condition(wet,day,p){
+    const s=nearStation(p.x,p.z,64)
+    if(s&&s.id!=='PLU'){
+      const c=Math.cos(s.yaw),t=Math.sin(s.yaw)
+      uniforms.railCut.value.set(s.x-2.89*t,s.z-2.89*c,c,-t)
+    }else uniforms.railCut.value.set(9000,9000,1,0)
     uniforms.wet.value=wet
     uniforms.night.value=1-T.MathUtils.smoothstep(day,.14,.56)
   }

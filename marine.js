@@ -2,6 +2,17 @@
 // collision envelopes and boarding points all use the same deck plans.
 import {riverX,halfChannel,quayDeck} from './east.js'
 const {sin,cos,abs,min,max,hypot,floor,PI}=Math
+// Cross sections from transom to stem. Each row pairs the outer gunwale
+// [half beam, length, sheer] with the corresponding inner cockpit edge.
+export const motorStations=[
+  [.933,-2.409,.755,.82,-2.18],[1.043,-2.373,.755,.892,-2.129],
+  [1.115,-2.265,.758,.946,-2.034],[1.181,-1.46,.783,1.008,-1.46],
+  [1.232,-.516,.814,1.052,-.516],[1.25,.38,.853,1.053,.148],
+  [1.219,.82,.869,1.011,.341],[1.153,1.35,.909,.926,.376],
+  [1.033,1.805,.943,.718,.396],[.827,2.247,.977,.517,.417],
+  [.521,2.622,1.006,.347,.428],[.19,2.878,1.026,.211,.44],
+  [.064,2.937,1.03,.113,.444],[0,2.948,1.031,0,.448]
+]
 export const cargoHull=[[-1,.58],[-.974,.91],[-.84,1],[.595,1],[.757,.926],[.886,.703],[.978,.264],[1,.034]]
 export const cutterHull=[[-1,.866],[-.864,1],[.379,1],[.617,.918],[.812,.682],[.954,.298],[1,.079]]
 export const cutterDeck=3.558

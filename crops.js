@@ -1,7 +1,7 @@
 import {cellKey} from './islandLife.js'
 import * as T from 'three'
 import {plant} from './plants.js'
-import {landMask} from './landuse.js'
+import {landMask,chart,cropRegion} from './landuse.js'
 import {height,random} from './world.js'
 
 const {floor,min,max,hypot}=Math
@@ -23,7 +23,7 @@ export function crops(scene,materials,w){
     const tileKey=i*1000+j
     if(cache.has(tileKey))return cache.get(tileKey)
     const rand=random(2395095+13121*i+197*j),x=i*size,z=j*size
-    const startX=(x-1200)*2/3,startZ=(z+2048)*2/3
+    const startX=(x-chart.left)*chart.scale,startZ=(z-chart.top)*chart.scale
     const bins=ctx.getImageData(Math.floor(startX),Math.floor(startZ),9,9).data
     const tile={x,z,n:0,matrix:new Float32Array(16*196),color:new Float32Array(3*196)}
     cache.set(tileKey,tile)
@@ -31,7 +31,7 @@ export function crops(scene,materials,w){
     for(let k=0;k<16;k++)heights[k]=height(x+k%4*4,z+(k>>2)*4)-.102
     for(let row=0;row<14;row++)for(let col=0;col<14;col++){
       const u=(col+rand()*.67)*size/14,v=(row+rand()*.67)*size/14
-      const px=floor(u*2/3+startX-floor(startX)),py=floor(v*2/3+startZ-floor(startZ))
+      const px=floor(u*chart.scale+startX-floor(startX)),py=floor(v*chart.scale+startZ-floor(startZ))
       const offset=4*(px+py*9),kind=Math.round(bins[offset+1]/35)
       if(bins[offset]<34||bins[offset]>40||!lengths[kind])continue
       const ix=floor(u*.25),iz=floor(v*.25)
@@ -54,13 +54,13 @@ export function crops(scene,materials,w){
     if((lastX-p.x)**2+(lastZ-p.z)**2<3.6**2&&previous===range&&revision===w.cutRevision)return
     revision=w.cutRevision
     lastX=p.x;lastZ=p.z;previous=range
-    if(p.x<1170||p.x>4140||p.z> -493||p.z< -2030){
+    if(!cropRegion(p.x,p.z)){
       mesh.visible=false
       if(cache.size)cache.clear()
       return
     }
     if(!ctx){
-      const canvas=document.createElement('canvas');canvas.width=2048;canvas.height=1536
+      const canvas=document.createElement('canvas');canvas.width=chart.width;canvas.height=chart.height
       ctx=canvas.getContext('2d',{willReadFrequently:true})
       ctx.drawImage(grid,0,0)
     }

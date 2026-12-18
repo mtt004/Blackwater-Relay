@@ -36,14 +36,15 @@ function solid(w,x,z,boats,vehicle,harbour) {
     if(crossing(x,z,width)&&!crossing(x,z,-width-.29)&&w.shore(x,z)<1)return true
     if(coast){
       if(w.pier?.(x,z,width)||w.marineObstacle?.(x,z,width,false))return true
-      for(const q of harbour?.vessels||[])if(nearHull(q,x,z,width))return true
-      for(const a of harbour?.boats||[])if(hypot(x-a.x,z-a.z)<width+1.3)return true
+      if(!harbour?.contacts)for(const q of harbour?.vessels||[])if(nearHull(q,x,z,width))return true
+      if(!harbour?.contacts)for(const a of harbour?.boats||[])if(hypot(x-a.x,z-a.z)<width+1.3)return true
       return false
     }
     return harbour?.blocked(x,z,width)||w.solid(x,z,width) ||w.obstacle?.(x,z,width-.045)
   }
-  if(harbour)for(const vessel of harbour.vessels)if(nearHull(vessel,x,z,1.3))return true
+  if(harbour&&!harbour.contacts)for(const vessel of harbour.vessels)if(nearHull(vessel,x,z,1.3))return true
   if(w.shore(x,z)>(harbour?-.31:-1.1)||w.pier(x,z,1.26)||w.marineObstacle?.(x,z,1.26,!harbour))return true
+  if(harbour?.contacts)return false
   for(const o of boats)if(o!==vehicle&&(o.x-x)**2+(o.z-z)**2<2.8**2)return true
   for(const ship of w.moorings){
     const dx=x-ship.x,dz=z-ship.z
@@ -269,7 +270,7 @@ function resolvePair(sim,p,a,b,person){
 }
 
 export function resolveContacts(sim,p){
-  const foot=p.mode==='foot'&&!p.deck&&!p.inside,driving=p.mode==='car'&&!p.vehicle?.hydro?.stalled
+  const foot=p.mode==='foot'&&!p.deck&&!p.inside&&!p.metro,driving=p.mode==='car'&&!p.vehicle?.hydro?.stalled
   // Sweep along X first to avoid SAT work on unrelated cars.
   const cars=sim.cars.filter(c=>!c.taken&&!c.hydro?.stalled&&c!==p.vehicle&&
     (c.impact||abs(c.x-p.x)<105&&abs(c.z-p.z)<105))
@@ -285,6 +286,7 @@ export function resolveContacts(sim,p){
     }
   }
   for(const b of sim.people){
+    if(b.stair)continue
     if(driving&&abs(p.x-b.x)<3.3&&abs(p.z-b.z)<3.3)pairs.push([p,b,true])
     if(foot&&abs(p.x-b.x)<.68&&abs(p.z-b.z)<.68){
       const dx=b.x-p.x,dz=b.z-p.z,d=hypot(dx,dz)

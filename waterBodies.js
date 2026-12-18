@@ -115,7 +115,8 @@ export class WaterBodies{
       a===p.vehicle?'player':a.occupied,a===p?game.jump:0,a)
     model.updateMatrixWorld(true)
     const mesh=model.isMesh?model:model.children[0]
-    this.sample(a,mesh,mesh.matrixWorld,h?.sealed??1)
+    const body=this.sample(a,mesh,mesh.matrixWorld,h?.sealed??1)
+    if(body)body.actuator=h?.actuator||null
   }
   // Make transforms available even between two display frames. Stationary
   // city batches are already represented in bathymetry. Track moving scene

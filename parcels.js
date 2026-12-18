@@ -129,7 +129,7 @@ export function easternParcels(context){
     ['beck','horse',.62,1,'dairy','Rowan Grange'],
     ['lea','grain',.48,-1,'granary','Eastwell'],
     ['rowan','moor',.63,-1,'mill','Fox Hill Mill'],
-    ['orchard','windmill',.41,-1,'dairy','Foxcroft'],
+    ['orchard','windmill',.21,-1,'dairy','Foxcroft'],
     ['gatehouse','hay',.4,1,'cottage','Glebe Cottage'],
     ['ash','chalk',.57,-1,'granary','Ashcombe'],
     ['horse','inland',.59,-1,'cottage','Overlook'],
@@ -137,10 +137,10 @@ export function easternParcels(context){
     ['chalk','windmill',.33,1,'cottage','Amber House'],
     ['grain','trail',.61,-1,'dairy','The Downs']
   ]
-  for(const [a,b,f,side,form,name] of steadings){
+  function farm([a,b,f,side,form,name]){
     const w=form==='mill'?13:form==='cottage'?17:28,d=form==='mill'?13:form==='cottage'?11:16
     const sites=[]
-    for(const dd of [0,.06,-.06,.12,-.12,.2,-.2])for(const k of [side,-side]){
+    for(const dd of name==='Foxcroft'?[0]:[0,.06,-.06,.12,-.12,.2,-.2])for(const k of [side,-side]){
       const q=address(a,b,f+dd,k,w,d,12)
       const heights=[-1,1].flatMap(t=>[-1,1].map(u=>height(q.x+t*q.c*w/2+u*q.s*d/2,q.z-t*q.s*w/2+u*q.c*d/2)))
       sites.push([max(...heights)-min(...heights)+abs(dd)*1.44+(side===k?0:.4),q])
@@ -155,6 +155,8 @@ export function easternParcels(context){
       break
     }
   }
+
+  for(const site of steadings)farm(site)
 
   // Warehousing is kept separate from the quays. There are two operational
   // basins. A clear fairway runs down the middle of each.
@@ -214,5 +216,24 @@ export function easternParcels(context){
     }
     return false
   }
+  // New farm gates on surveyed lanes. Allocate after the established lots,
+  // keeping all original cadastral addresses and port sheds unchanged.
+  for(const site of [
+    ['airBend','frutta',.54,-1,'cottage','Casa Ferri'],
+    ['frutta','fieldgate',.42,1,'dairy','Vigna Bassa'],
+    ['airRoad','prato',.61,1,'granary','Podere del Ponte'],
+    ['prato','ginepro',.61,-1,'mill','Mulino Verde'],
+    ['ginepro','salita',.6,1,'granary','Campo Grande'],
+    ['salita','chalkhill',.56,-1,'cottage','Upper Vale'],
+    ['salita','vigna',.49,1,'dairy','Juniper Farm'],
+    ['prato','vigna',.43,-1,'cottage','Le Cascine'],
+    ['leccio','gabbiani',.5,1,'dairy','Casa dei Pini'],
+    ['gabbiani','terrazza',.43,-1,'cottage','Tenuta del Mare'],
+    ['terrazza','monte',.76,-1,'granary','Campo Alto'],
+    ['monte','capo',.5,1,'cottage','Belvedere'],
+    ['groveEast','lea',.39,-1,'dairy','Beech Grove'],
+    ['grain','hazel',.49,-1,'granary','Hazel Holt'],
+    ['hazel','beeches',.47,-1,'mill','East Head Mill']
+  ])farm(site)
   return {city,farms,depots,yards,ships,gantries,green,monuments,marineObstacle}
 }

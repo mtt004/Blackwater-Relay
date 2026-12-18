@@ -48,8 +48,10 @@ export function horizon(scene,w){
       ${groundCover}
     `+shader.fragmentShader.replace('#include <color_fragment>',`
       vec2 pos=distantPoint.xz;
+      // Terrain tiles own this footprint, including below-grade openings.
+      if(distance(pos,cameraPosition.xz)<62.)discard;
       vec3 r=texture2D(distantRock,pos/79.).rgb;
-      vec3 mask=regionData(pos)*step(1201.,pos.x);
+      vec3 mask=regionData(pos);
       vec3 color=mix(vec3(.106,.149,.048),vec3(.134,.158,.071),vColor.b);
       color=mix(color,fieldColor(floor(mask.g*7.286+.5)),smoothstep(.047,.145,mask.g));
       color=mix(color,vec3(.385,.301,.209),smoothstep(.44,.91,vColor.g));
@@ -63,7 +65,7 @@ export function horizon(scene,w){
   }
   const chunks=[]
   for(let x=Math.floor(bounds.left/size)*size;x<bounds.right;x+=size)
-    for(let z=-2400;z<bounds.bottom;z+=size){
+    for(let z=Math.floor(bounds.top/size)*size;z<bounds.bottom;z+=size){
       const u=x+size*.5,v=z+size*.5
       if(shore(u,v)>-451)chunks.push({x,z,u,v})
     }

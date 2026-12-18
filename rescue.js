@@ -1,6 +1,6 @@
 import {bridges} from './east.js'
-import {fairway,intersects,helmStep,pilotStep,berthShip} from './shipping.js'
-import {nearHull,station} from './marine.js'
+import {fairway,helmStep,pilotStep,berthShip} from './shipping.js'
+import {station} from './marine.js'
 const {abs,min,max,sin,cos,PI,atan2,sqrt}=Math
 const ease=t=>t<0?0:t>=1?1:t*t*(3-2*t)
 const lift=bridges[1]
@@ -37,11 +37,6 @@ export function patrolSamples(consider){
     }
   }
 }
-function safe(h,p,q,pose){
-  if((p.mode==='boat'||p.swim)&&nearHull(pose,p.x,p.z,3.19))return false
-  for(const ship of h.vessels)if(ship!==q&&intersects(ship,pose,1.78))return false
-  return true
-}
 export function rescueStep(h,w,p,q,t,dt){
   q.mast=fold(q.z)
   q.airDraft=9.64+8.16*q.mast
@@ -75,8 +70,6 @@ export function rescueStep(h,w,p,q,t,dt){
   const pose=route.sample(next,q.trial??={width:q.width,depth:q.depth,cutter:true})
   if(reverse)pose.yaw+=PI
   pose.c=cos(pose.yaw);pose.s=sin(pose.yaw)
-  if(!safe(h,p,q,pose)){q.speed=0;q.obstructed=true;return}
-  q.obstructed=false
   Object.assign(q,pose)
   q.speed=reverse?-speed:speed;q.progress=next
   if(route.length-q.progress>.001)return

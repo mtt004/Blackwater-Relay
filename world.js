@@ -1,3 +1,6 @@
+import {entranceSolid} from './railNetwork.js'
+import {coastalDistance,coastalElevation} from './coastalTerrain.js'
+import {airportAt,airfieldReserve,airportSolid} from './airfields.js'
 import {expand} from './region.js'
 import {easternParcels} from './parcels.js'
 import {sidewalkProfiles} from './junctions.js'
@@ -12,6 +15,10 @@ const smooth=t=>clamp(t,0,1)**2*(3-2*clamp(t,0,1))
 export const beachLine=x=>282+21*sin(x/89)+13*sin(x/38)+46*smooth((-x-250)/180)
   +smooth((-x-628)/170)*(102+36*cos(x/46))-smooth((x-541)/144)*(33+20*cos(x/60))
 export function shore(x,z){
+  const coast=mainland(x,z)
+  return z< -1050||x>3290?coastalDistance(x,z,coast):coast
+}
+function mainland(x,z){
   if(x>1472)return eastShore(x,z)
   const east=1430-abs(x+9*sin(z/58))+25*cos(z/46)+9*sin(z/17)
   const north=z+1512+36*cos(x/71)+24*sin(x/32)
@@ -22,7 +29,14 @@ export function shore(x,z){
 }
 export function bareHeight(x,z,d=shore(x,z)){
   if(d<0)return d*.23
-  if(x>=1650)return eastHeight(x,z,d)
+  if(x>=1650){
+    let datum=d
+    if(x>3690&&z> -963&&x<4191){
+      const quay=smooth((z+963)/233)*smooth((4191-x)/69)
+      datum+=quay*(max(0,eastShore(x,z))-datum)
+    }
+    return coastalElevation(x,z,d,eastHeight(x,z,datum))
+  }
   const ridge=smooth((-z-460)/585)
   const peak=59*Math.exp(-(((x-206)/496)**2+((z+1116)/454)**2))
   const cape=28*Math.exp(-(((x+1090)/268)**2+((z+465)/304)**2))
@@ -31,13 +45,14 @@ export function bareHeight(x,z,d=shore(x,z)){
   const rise=max(0,170-z)
   const country=rise*.028+cape+hills+ridge*(peak+4*sin(x/86)*cos(z/72))+1.9*sin(x/85)*sin(z/71)
   const y=smooth(d/23)*1.65+smooth(d/174)*country
-  return x<=1080?y:y+(eastHeight(x,z,d)-y)*smooth((x-1080)/570)
+  const base=x<=1080?y:y+(eastHeight(x,z,d)-y)*smooth((x-1080)/570)
+  return z< -1200?coastalElevation(x,z,d,base):base
 }
 export function height(x,z,d){
   const b=crossing(x,z)
   return b?bridgeY(b,x):quayDeck(x,z,d)??bareHeight(x,z,d)
 }
-export const bounds={left:-1620,right:4428,top:-2208,bottom:600}
+export const bounds={left:-1872,right:5184,top:-3312,bottom:864}
 // Signed distance along each dock from its shoreline origin. The inshore
 // landing clears the promenade before a shallow slope down to the boats.
 export const pierDeck=along=>1.457+.34*clamp((-along-13)/10,0,1)
@@ -46,10 +61,15 @@ export function pierApproach(x,z,dock){
   return base+(pierDeck(-28)-base)*smooth((z-dock.z+33)/5)
 }
 export function district(x,z){
+  const field=airportAt(x,z)
+  if(field&&airfieldReserve(x,z,36)&&shore(x,z)>0)return field.name
   const bridge=crossing(x,z)
   if(bridge)return bridge.name
   if(x>2300&&x<2870&&z> -879&&z<120&&shore(x,z)<0)return 'River Alder'
   if(shore(x,z)<0)return 'Mare Azzurro'
+  if(z< -2350&&x<1480)return x< -320?'Capo Gabbiano':'Costa delle Ginestre'
+  if(z< -1460&&x<1710)return x>960?'Piana Verde':'Baia delle Saline'
+  if(x>4300&&z< -462)return 'East Head'
   if(x>1380||x>1160&&z< -950)return easternDistrict(x,z)
   if(z< -945&&x< -400)return 'Costa Selvaggia'
   if(z< -725&&x> -475&&x<704)return 'Passo del Falco'
@@ -157,6 +177,7 @@ export function makeWorld(){
     return abs(dx*b.c-dz*b.s)<b.width/2+r && abs(dx*b.s+dz*b.c)<b.depth/2+r
   }
   function solid(x,z,r=.3){
+    if((r<6&&entranceSolid(x,z,r))||airportSolid(x,z,r))return true
     for(const o of grid.get(key(x,z))||[])if(intersects(o,x,z,r))return true
     return false
   }
@@ -337,5 +358,5 @@ export function makeWorld(){
   const spawn={x:-11,z:140.45,yaw:1.47}
   return {nodes,roads,walks,ids,lots,pavilions,courts,pavedHeight,courtY,docks,moorings,places,campanile,spawn,
     blocked,solid,drivable,nearest,clearOfRoads,height:floor,pier,shore,bridges,tractors,...east,
-    seaLimit:3420,seaCenter:{x:1370,z:-778}}
+    seaLimit:4320,seaCenter:{x:1530,z:-1010}}
 }

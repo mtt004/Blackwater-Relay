@@ -160,9 +160,9 @@ function shower(uniforms){
 export function atmosphere(scene,uniforms){
   const drops=shower(uniforms)
   scene.add(sky(uniforms),drops)
-  return quality=>{
+  return (quality,sheltered=false)=>{
     const rain=uniforms.rain.value
-    drops.visible=rain>.025
+    drops.visible=rain>.025&&!sheltered
     drops.geometry.setDrawRange(0,2*Math.round((quality.economy?570:quality.shadow<=1024?1700:3400)*(.45+.55*rain)))
   }
 }

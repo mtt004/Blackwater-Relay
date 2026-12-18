@@ -1,3 +1,5 @@
+import {entranceApproach} from './railNetwork.js'
+import {airfieldReserve} from './airfields.js'
 import {waveHeight} from './ocean.js'
 import {reflectable} from './reflection.js'
 import * as T from 'three'
@@ -266,6 +268,8 @@ export function streetLife(scene,w,sim){
       Math.atan((w.height(x+c,z-s)-w.height(x-c,z+s))*.5),'YXZ')
   }
   function place(type,x,z,yaw=0,scale=1,y=height(x,z)){
+    if(type!=='signal'&&entranceApproach(x,z,1.15))return
+    if(type!=='signal'&&airfieldReserve(x,z,5))return
     const doors=approaches.get(Math.floor(x/48)*1000+Math.floor(z/48))
     if(doors&&type!=='signal')for(const a of doors){
       const dx=x-a.x,dz=z-a.z,u=dx*a.c-dz*a.s,v=dx*a.s+dz*a.c
@@ -381,7 +385,7 @@ export function streetLife(scene,w,sim){
     }else place(rand()<.3?'cypress':'pine',x,z,rand()*tau,.64+rand()*.86)
   }
   const open=(x,z,r)=>{
-    if(x>1400&&w.tractors.some(t=>(t.x-x)**2+(t.z-z)**2<(5.8+r)**2))return false
+    if(airfieldReserve(x,z,r)||w.tractors.some(t=>(t.x-x)**2+(t.z-z)**2<(5.8+r)**2))return false
     if(shore(x,z)<r+2||w.solid(x,z,r)||w.pier(x,z,r+2)||w.obstacle(x,z,r))return false
     if(w.places.some(a=>(a.x-x)**2+(a.z-z)**2<(a.r+3+r)**2))return false
     const n=w.nearest(x,z)

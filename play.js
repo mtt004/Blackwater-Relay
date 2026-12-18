@@ -1,3 +1,4 @@
+import {Transport} from './transport.js'
 import {DisplacedWater} from './displacedWater.js'
 import {IslandLife} from './islandLife.js'
 import {passage,floorHeight,streetHeight} from './venues.js'
@@ -38,6 +39,9 @@ export class Game{
       this.p.mode='foot'
       Object.assign(this.sim,new Simulation(this.world,this.density,this.preset===0))
     }
+    this.transport=new Transport(this)
+    this.sim.rail=this.transport.rail
+    this.sim.transport=this.transport
     this.adrift=this.sim.adrift
     this.sim.water=new DisplacedWater(this.world)
     if(this.life)this.sim.starter.tyres=this.life.record.fitted
@@ -48,6 +52,7 @@ export class Game{
     this.reset(this.world.spawn)
   }
   reset(point){
+    this.transport.cancel()
     const p=this.p
     const travel=dist(p,point)>190
     if(p.vehicle)this.release()
@@ -69,7 +74,8 @@ export class Game{
     }
   }
   ground(p){
-    if(p.ride||p.swim)return p.y
+    if(p.metro)return this.transport.floor(p.x,p.z)
+    if(p.ride||p.swim||p.mode==='plane')return p.y
     if(p.inside)return floorHeight(p)
     if(p.deck)return deckY(p.deck,p,p.upper)
     if(p.vehicle?.hydro)return p.vehicle.hydro.y
@@ -95,7 +101,7 @@ export class Game{
   }
   candidate(){
     const p=this.p
-    if(p.mode!=='foot'||p.deck||p.inside)return null
+    if(p.mode!=='foot'||p.deck||p.inside||p.metro)return null
     let closest,range=4.35
     if(p.y<4.5)for(let b of this.boats)if(dist(p,b)<5.6){closest=b;range=dist(p,b)}
     for(let c of this.sim.cars){
@@ -114,7 +120,7 @@ export class Game{
         this.adrift.add(p.vehicle)
       }
     }
-    else Object.assign(p.vehicle,{occupied:false,steer:0,speed:0})
+    else Object.assign(p.vehicle,{occupied:false,steer:0,speed:p.speed,slip:p.slip,spin:p.spin})
     Object.assign(p.vehicle,{dive:0,lean:0,skid:0})
     Object.assign(p,idle(),{mode:'foot',vehicle:null,speed:0})
     this.approach=null
@@ -126,13 +132,14 @@ export class Game{
     const boat=v.kind==='boat'
     if(!boat)this.sim.take(v)
     v.occupied=true
-    Object.assign(p,idle(),{mode:boat?'boat':'car',vehicle:v,x:v.x,z:v.z,yaw:v.yaw,speed:v.speed})
+    Object.assign(p,idle(),{mode:boat?'boat':'car',vehicle:v,x:v.x,z:v.z,yaw:v.yaw,speed:v.speed,slip:v.slip||0,spin:v.spin||0})
     this.jump=this.vy=this.lookTimer=0
     this.camYaw=p.yaw;this.pitch=this.firstPerson?.104:v.kind==='tractor'?.31:.235
     this.toast(boat?'Slow down near a pier or beach to step ashore':v.kind==='tractor'?'Tractor   ·   W / S   Drive & reverse     ·     Space   Brake     ·     E   Dismount':'W / S   Drive & reverse     ·     Space   Handbrake',4)
     p.y=this.ground(p)
   }
   use(){
+    if(this.transport.use())return
     const p=this.p,w=this.world
     const action=p.swim?discoveryAtSea(this)||swimmingAction(this):this.life.action()||boardingAction(this)
     if(action)return action.run()
@@ -177,13 +184,15 @@ export class Game{
     const p=this.p,w=this.world,k=this.keys
     recoverPerson(this.sim,p,dt)
     if(k.has('ArrowLeft')||k.has('ArrowRight'))this.camYaw+=(k.has('ArrowLeft')?1:-1)*dt*2.15
-    const yaw=this.camYaw-atan2(right,forward)
-    let v=(forward||right)?(k.has('ShiftLeft')||k.has('ShiftRight')?6.25:2.55):0
+    const assist=p.metro?this.transport.assistWalk(forward,right):undefined
+    const yaw=assist??(this.camYaw-atan2(right,forward))
+    let v=(forward||right||assist!==undefined)?(k.has('ShiftLeft')||k.has('ShiftRight')?6.25:2.55):0
     if(p.wading)v*=1-p.wading*.58
     this.vx=towards(this.vx,sin(yaw)*v,dt*16)
     this.vz=towards(this.vz,cos(yaw)*v,dt*16)
-    const door=!p.deck&&(p.inside||this.life.nearestDoor(p))
+    const door=!p.metro&&!p.deck&&(p.inside||this.life.nearestDoor(p))
     const open=(x,z)=>{
+      if(p.metro)return this.transport.clear(x,z)
       if(door){
         const clear=passage(door,x,z,p)
         if(clear!==undefined)return clear
@@ -219,7 +228,14 @@ export class Game{
     if(k.has('Space')&&this.jump===0&&!p.elevator){this.vy=4.05;k.delete('Space')}
     this.vy-=11*dt
     this.jump=max(0,this.jump+this.vy*dt)
-    walkWater(this)
+    if(p.metro){
+      // Normal jump, limited by the actual headroom in the carriage/lift.
+      const r=this.transport.railState
+      const ceiling=r.train?.39:r.lift?.72:.82
+      if(this.jump>ceiling){this.jump=ceiling;this.vy=min(0,this.vy)}
+      this.transport.onFoot()
+    }
+    else walkWater(this)
     if(!this.jump)this.vy=0
   }
   drive(dt,throttle,right){
@@ -276,9 +292,11 @@ export class Game{
     const previous=p.hit
     const forward=Number(k.has('KeyW')||k.has('ArrowUp'))-Number(k.has('KeyS')||k.has('ArrowDown'))
     const right=Number(k.has('KeyD')||p.mode!=='foot'&&k.has('ArrowRight'))-Number(k.has('KeyA')||p.mode!=='foot'&&k.has('ArrowLeft'))
-    if(k.has('KeyQ'))this.look(-dt*1.9,0)
-    if(k.has('KeyR'))this.look(dt*1.9,0)
-    if(p.ride||p.scope||p.elevator){p.speed=0;this.vx=this.vz=0}
+    if(p.mode!=='plane'&&k.has('KeyQ'))this.look(-dt*1.9,0)
+    if(p.mode!=='plane'&&k.has('KeyR'))this.look(dt*1.9,0)
+    const travelling=this.transport.step(dt,forward,right)
+    if(travelling){this.vx=this.vz=0}
+    else if(p.ride||p.scope||p.elevator){p.speed=0;this.vx=this.vz=0}
     else if(p.mode==='foot')this.walk(dt,forward,right)
     else if(p.swim)swimStep(this,dt,forward,right)
     else if(p.mode==='ship')shipControls(this,dt,forward,right)
@@ -294,7 +312,7 @@ export class Game{
     const heading=p.deck?.yaw
     this.sim.wetness=this.wetness
     this.sim.step(dt,p,this.density)
-    this.sim.water.step(this,dt)
+    if(!travelling&&!p.metro)this.sim.water.step(this,dt)
     this.life.step(dt)
     if(p.deck){
       const da=turn(p.deck.yaw,heading),c=cos(da),s=sin(da),x=this.vx

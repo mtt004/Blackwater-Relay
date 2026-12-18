@@ -6,10 +6,11 @@ import {crossing} from './east.js'
 const {min,max,hypot,sin,cos,atan2,abs,exp,PI}=Math
 const clamp=(n,l=0,h=1)=>min(h,max(l,n))
 const tau=2*PI
-export function waterOpen(g,x,z,boat){
+export function waterOpen(g,x,z,boat,moving=false){
   const w=g.world,h=g.sim.harbour
   if(w.pier?.(x,z,.37)||w.marineObstacle?.(x,z,.35,false))return false
   if(w.shore(x,z)>.46)return false
+  if(moving&&h.contacts)return true
   for(const q of h.vessels)if(nearHull(q,x,z,.62))return false
   for(const q of g.boats)if(q!==boat&&hypot(x-q.x,z-q.z)<1.84)return false
   for(const q of w.moorings||[]){
@@ -107,11 +108,16 @@ export function swimStep(g,dt,forward,right){
   const bob=exp(-a.depth)*(.113+.146*g.wetness)
   g.vx=reach*sin(p.yaw)+drift.x+cos(p.x*.19+t*1.8)*bob
   g.vz=reach*cos(p.yaw)+drift.z-sin(p.z*.15+t*1.36)*bob
+  const resistance=exp(-dt*(2.7+.38*hypot(a.pushX||0,a.pushZ||0)))
+  a.pushX=(a.pushX||0)*resistance
+  a.pushZ=(a.pushZ||0)*resistance
+  a.vx=g.vx+=a.pushX
+  a.vz=g.vz+=a.pushZ
   const open=(x,z)=>{
     if(w.shore(x,z)>-2.5&&!crossing(x,z)&&!w.blocked(x,z,.32)&&!w.obstacle?.(x,z,.34)){
       if(w.height(x,z)>.27)return false
     }
-    if(!waterOpen(g,x,z))return false
+    if(!waterOpen(g,x,z,null,true))return false
     if(a.submerged&&swimFloor(x,z)>a.head-.247)return false
     return hypot(x-w.seaCenter.x,z-w.seaCenter.z)<w.seaLimit+42
   }

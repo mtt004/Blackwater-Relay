@@ -204,6 +204,8 @@ const oceanFragment=`
     vec3 v=eye/max(d,.001);
     vec2 shore=texture2D(sand,(point.xz-coast.xy)*coast.zw).rg;
     float offshore=shore.r*85.-12.;
+    // A cut into the terrain must not expose the ocean sheet beneath dry land.
+    if(offshore< -8.)discard;
     float column=max(.0,.23*offshore+.085+point.y);
     if(offshore<19.&&d<138.)column=max(.0,point.y-seabedHeight(point.xz));
     vec2 dx=dFdx(point.xz),dz=dFdy(point.xz);

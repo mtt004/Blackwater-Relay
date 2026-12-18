@@ -1,3 +1,4 @@
+import {nearStation,streetLocal,streetPoint,stairPlan} from './railNetwork.js'
 import {Harbour,liftSite,onBridge} from './harbour.js'
 import {beachLine} from './world.js'
 import {stopLine} from './junctions.js'
@@ -225,8 +226,16 @@ export class Simulation {
     // Scale encounters to the local street frontage. Motorways have moving
     // traffic, while markets, shops and the seafront draw pedestrians.
     const urban = min(1, this.town.length / 760)
+    // Some journeys around a served interchange go by train. Only change
+    // demand for new civilian trips, never despawn traffic in front of a rider.
+    const station=this.rail&&nearStation(p.x,p.z,315)
+    const diverted=station?min(.23,station.lines.reduce((n,line)=>{
+      const fleet=this.rail.byLine.get(line)
+      const riders=fleet.reduce((total,t)=>total+t.load,0)/fleet.length
+      return n+min(.11,riders/700)*(70/line.interval)
+    },0))*(1-sqrt(d2(station,p))/315):0
     const goals = {parked: Math.round(28 * density * urban),
-      car: Math.round(min(47, this.near.length / 24) * density),
+      car: Math.round(min(47, this.near.length / 24) * density*(1-diverted)),
       police: this.economy?Math.max(3,this.stars):5, ped: Math.round(105 * density * max(urban, this.boardwalk.length ? 0.2 : 0))}
     for (const list of [this.cars, this.people]) {
       for (let i = list.length - 1; i >= 0; --i) {
@@ -363,6 +372,14 @@ export class Simulation {
 
   visible(a, b) {
     if(b.swim?.submerged||b.inside)return false
+    if(a.stair||b.metro){
+      const r=this.transport?.railState
+      if(!b.metro)return !a.stair
+      if(!r||r.train||r.stage!=='hall'||r.lift)return false
+      const {u,v}=streetLocal(r.station,a.x,a.z)
+      // Sight is through the entrance, never through the road overhead.
+      return a.stair===r.station||r.v> -2.8&&v>1&&abs(u)<1.64+.43*v
+    }
     if(b.deck&&abs(b.y-this.world.height(a.x,a.z))>3)return false
     const w = this.world
     const count = Math.ceil(sqrt(d2(a, b)) / 2)
@@ -596,8 +613,33 @@ export class Simulation {
 
   officer(a, p, dt) {
     const c = a.car
+    const r=this.transport?.railState
+    const trail=this.stars&&r?.stage==='hall'&&!r.lift&&!this.searching
+    if(a.stair||trail&&d2(a,r.station)<11**2){
+      const station=a.stair||r.station,here=streetLocal(station,a.x,a.z)
+      if(!a.stair&&abs(here.u)<1.39&&here.v<3.09&&here.v>.97){
+        a.stair=station
+        a.slope=stairPlan(this.world,station)
+      }
+      if(a.stair){
+        const follow=trail&&r.station===station
+        const aim=follow?streetLocal(station,p.x,p.z):{u:0,v:3.08}
+        const toward=(aim.v-here.v)>0?1:-1
+        const turn=station.yaw+(toward===1?0:PI)
+        a.yaw+=clamp(angle(turn,a.yaw),-dt*8,dt*8)
+        const near=follow&&d2(a,p)<1.55**2
+        const stride=near?0:dt*3.43
+        const u=here.u+clamp(clamp(aim.u,-1.09,1.09)-here.u,-stride*.75,stride*.75)
+        const v=here.v+clamp(aim.v-here.v,-stride,stride)
+        const pt=streetPoint(station,u,v)
+        a.x=pt.x;a.z=pt.z;a.stairY=a.slope.level(v)
+        a.speed=near?0:3.43
+        if(!follow&&v>2.69){a.stair=a.slope=null;a.replan=0}
+        return near
+      }
+    }
     const retreat = !this.stars || d2(c, this.lastPosition) > 72 ** 2 && d2(a, this.lastPosition) > 35 ** 2
-    const goal = retreat ? c : this.inSight ? this.searchCenter : this.sweep(a)
+    const goal = retreat ? c : trail ? streetPoint(r.station,0,2.24) : this.inSight ? this.searchCenter : this.sweep(a)
     if (retreat && d2(a, c) < 2.8 ** 2) {
       c.officer = null
       c.occupied = !c.owned || c.taken
@@ -693,7 +735,7 @@ export class Simulation {
       // allowance avoids repeatedly opening and closing a gap in slow queues.
       target = min(target, sqrt(max(0, ahead ** 2 + 10 * (gap - c.speed * (siren ? 0.2 : 0.55)))))
     }
-    if (!p.deck && !p.inside && !p.swim && p.mode !== 'boat') consider(p, p.mode === 'foot')
+    if (!p.deck && !p.inside && !p.metro && !p.swim && (p.mode==='foot'||p.mode==='car')) consider(p, p.mode === 'foot')
     for (const other of this.cars) {
       if (c === other || other.taken) continue
       if (d2(other, c) > 55 ** 2) continue
@@ -949,7 +991,7 @@ export class Simulation {
         if(d>=.72||d===0)continue
         const scale=(.72-d)*.5/d
         for(const actor of [a,b]){
-          if(actor.bench)continue
+          if(actor.bench||actor.stair)continue
           const m=actor===a?-scale:scale,x=actor.x+dx*m,z=actor.z+dz*m
           if(!this.harbour.blocked(x,z)&&!this.world.blocked(x,z,.31)){actor.x=x;actor.z=z}
         }
@@ -963,24 +1005,33 @@ export class Simulation {
     this.tick++
     this.harbour.step(this,p,dt)
     this.driving(dt, p)
+    // Hidden street traffic keeps its lane reservations, motion and search
+    // timers. Integrate less often while the streets are completely occluded.
+    const hidden=p.metro&&this.transport?.enclosed||p.mode==='plane'&&p.y>90
+    if(hidden&&!this.stars&&(this.streetDebt||0)+dt<.099){
+      this.streetDebt=(this.streetDebt||0)+dt
+      return
+    }
+    if(this.streetDebt){dt+=this.streetDebt;this.streetDebt=0}
+    this.streetTick=(this.streetTick||0)+1
     // Reuse the sorted lane candidates while the player stays in a block.
     // Fast travel still reseeds immediately through arrive().
-    if (this.tick % (this.economy?15:60) === 1 &&
+    if (this.streetTick % (hidden?4:this.economy?15:60) === 1 &&
         (!this.economy || !this.nearOrigin || d2(p,this.nearOrigin)>22**2)) this.nearby(p)
-    if (this.tick % (this.economy?8:12) === 1) this.populate(p, clamp(density, 0.25, 1.5), 5)
+    if (this.streetTick % (hidden?3:this.economy?8:12) === 1) this.populate(p, clamp(density, 0.25, 1.5), 5)
     if (this.stars && (this.report || this.tick % (this.economy?8:15) === 0)) this.dispatch(p)
     for (const c of this.cars) {
       if (c.taken || recoverCar(this, c, dt) || c.parked || c.officer) continue
       // Off-screen traffic retains the same route, reservations and signals.
       // Stagger movement by persistent id, and carry time across tier changes.
       let elapsed=dt
-      if(this.economy&&!c.siren&&!c.lane.road.bridge?.lift&&this.tick>1){
+      if(!hidden&&this.economy&&!c.siren&&!c.lane.road.bridge?.lift&&this.tick>1){
         const dist=d2(c,p)
         const stride=dist>164**2?4:dist>119**2?2:1
         if((this.tick+c.seed)%stride){c.debt=(c.debt||0)+dt;continue}
       }
       if(c.debt){elapsed+=c.debt;c.debt=0}
-      if ((this.tick + c.seed) % (this.economy?4:6) === 0 || this.tick === 1) this.plan(c, p)
+      if ((this.streetTick + c.seed) % (hidden?2:this.economy?4:6) === 0 || this.tick === 1) this.plan(c, p)
       if (!c.officer) this.drive(c, elapsed)
     }
     let detained = false
@@ -991,7 +1042,7 @@ export class Simulation {
         if(this.harbour.closed&&onBridge(a,2)&&this.clearFootway(a,dt))continue
         if (this.officer(a, p, dt)) detained = true
       } else {
-        if(this.economy&&!a.panic&&!a.cross&&!a.displaced&&!a.bench){
+        if(!hidden&&this.economy&&!a.panic&&!a.cross&&!a.displaced&&!a.bench){
           const dist=d2(a,p)
           const stride=dist>126**2?4:dist>83**2?2:1
           if((this.tick+a.seed)%stride&&!(this.harbour.closed&&onBridge(a,5))){

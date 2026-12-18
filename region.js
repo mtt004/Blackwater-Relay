@@ -1,3 +1,4 @@
+import {connectAirports} from './airfields.js'
 import {connectEast} from './east.js'
 // Every junction is named so map routes and time trials can share the same roads as traffic.
 // Intermediate bends are control points, not intersections.
@@ -136,5 +137,6 @@ export function expand(nodes,roads){
   link('pits','yard','port',[[978,-211]])
   link('jetty','works','port',[[1178,-178]])
   connectEast(nodes,roads,ids,link)
+  connectAirports(nodes,ids,link,roads)
   return ids
 }

@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {makeWorld,shore,bareHeight,height} from './world.js'
+import {makeWorld,shore,bareHeight,height,bounds} from './world.js'
 import {bridges,berths,riverX} from './east.js'
 import {Game,dist} from './play.js'
 import {moveHull} from './impacts.js'
@@ -122,7 +122,7 @@ test('Only fixed piers occlude the compact coast field when ships leave',()=>{
   const {data,width}=texture.image
   const second=coastline(w,data).map
   assert.equal(second.image.data,data)
-  const shadow=(x,z)=>data[(Math.round((z+2208)/4)*width+Math.round((x+1620)/4))*4+1]
+  const shadow=(x,z)=>data[(Math.round((z-bounds.top)/4)*width+Math.round((x-bounds.left)/4))*4+1]
   for(const s of w.ships)assert.equal(shadow(s.x,s.z),0)
   for(const b of bridges){
     assert.ok(shadow(b.x+b.pylon,b.z)>160)

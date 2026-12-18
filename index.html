@@ -40,6 +40,21 @@ svg.sun{color:var(--gold);width:52px;height:42px}
 #limit{font:bold 22px Arial;display:grid;place-items:center;color:#202224;border:5px solid #d2322c;background:white;width:49px;height:49px;border-radius:50%;text-shadow:none}
 #status,#hint,#msg{position:absolute;left:50%;transform:translateX(-50%);background:#051e28da;padding:11px 18px;border-radius:5px;white-space:nowrap;text-align:center}
 #hint{bottom:9vh;font-size:15px;font-weight:500}
+#transit,#avionics{position:absolute;right:2.4vw;background:#081f2dec;border-radius:6px;padding:14px 18px;box-shadow:0 3px 22px #0003;font-variant-numeric:tabular-nums}
+#transit{top:4vh;border-left:5px solid var(--service);max-width:42vw}
+#serviceName,#serviceInfo{font-size:12px;font-weight:600;color:#dceceb}
+#serviceName{color:var(--service);letter-spacing:1.5px;text-transform:uppercase;font-weight:700}
+#serviceWhere{font-size:21px;font-weight:600;margin:3px 0}
+#avionics{bottom:3.6vh;text-align:center;min-width:214px}
+#airData,#airAlert{font-size:11px;font-weight:600;letter-spacing:.75px}
+#airAlert{color:#ffd572;margin:5px 0}
+.pfd{display:flex;align-items:center;justify-content:space-between;gap:7px}
+.pfd b{min-width:62px}
+#airHorizon{width:72px;height:72px;border-radius:50%;border:2px solid #cbdddf;position:relative;overflow:hidden}
+#bankAngle{position:absolute;inset:-150%;background:linear-gradient(#367c9b 49.5%,white 49.6% 50.4%,#a36944 50.5%)}
+#airHorizon:after{content:"";width:37px;height:3px;position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:#ffe27e}
+#transit:not([hidden])~#hint{font-size:clamp(11px,1.13vw,16px);bottom:3.9vh;max-width:56vw;white-space:normal}
+#transit:not([hidden])~#msg{top:16vh}
 #msg{top:5vh}
 #status{top:4vh;right:3vw;left:auto;transform:none;min-width:180px}
 #stars{font-size:24px;letter-spacing:4px;line-height:1.2;color:var(--gold)}
@@ -66,6 +81,23 @@ label{display:flex;align-items:center;gap:8px}
 #mapBody{display:grid;grid-template-columns:minmax(0,1fr) minmax(267px,29%);gap:24px;margin-top:20px}
 #map .section{margin-top:12px;padding-top:12px}
 #map .section:first-child{margin-top:0}
+#network{padding-bottom:4px}
+#network .caps{color:var(--gold);margin:0 0 8px}
+.airActions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+#network button,.chartBar #railLayer{border:1px solid #86dcd46b;background:#2f79694d;letter-spacing:.1px;font-size:13px;font-weight:600;border-radius:5px;color:#bdf8ef;padding:9px 5px}
+#network button:hover,.chartBar #railLayer[aria-pressed=true],.chartBar #railLayer:hover{background:var(--gold);color:#0d2733}
+.chartBar #railLayer{padding:6px 12px;margin-right:6px}
+#network button:disabled{opacity:.55;cursor:default}
+#network .airActions button:nth-child(-n+2){background:#ffca6721;color:#ffdf9f;border-color:#edb45488}
+#network .airActions button:hover{color:#102632;background:#ffce61}
+#flightBoard,#railHelp,#planText{font-size:12px;color:#afd0d0;line-height:1.55;margin:7px 0}
+#planText{white-space:pre-line;color:#f7f4e7}
+#flightBoard{font-variant-numeric:tabular-nums;color:#ffde91}
+#routeDetails label{font-size:12px;margin-bottom:4px}
+#stationChoice{width:100%;padding:6px;background:#153843;color:#fff5df;border:1px solid #a3c0c4;border-radius:4px;font:500 14px Segoe UI,Arial}
+#routeDetails button{padding:7px 11px;margin:0 5px 4px 0}
+#lineKey{display:flex;flex-wrap:wrap;gap:9px 18px;margin:14px 0;color:#dbedec;font-size:13px}
+#lineKey b{display:inline-grid;width:22px;height:22px;place-items:center;border-radius:50%;background:var(--service);color:#0a2934;margin-right:3px}
 #travel{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
 #travel .spot{font-size:12px;padding:8px 3px}
 #travel .destination{grid-row:1;color:#ffe4a8;border-color:#f1c87761;background:#f6bf6017}
@@ -223,6 +255,8 @@ select{background:#143946;border:1px solid #ffffff66;color:var(--paper);padding:
 <div id="free"><div id="conditions"></div><div id="nav"></div><div id="chain"></div><div id="wallet"></div></div>
 <div id="local"><canvas id="mini" width="380" height="380"></canvas><div><div id="name"></div><div class="caps">M &nbsp; Map &nbsp; / &nbsp; J &nbsp; Journal &nbsp; / &nbsp; Esc &nbsp; Menu</div></div></div>
 <div id="speed" hidden><span id="limit"></span><div><div id="kmh"></div><small id="units"></small></div></div>
+<div id="transit" hidden><div id="serviceName"></div><div id="serviceWhere"></div><div id="serviceInfo"></div></div>
+<div id="avionics" hidden><div id="airHd"></div><div class="pfd"><b id="airSpeed"></b><span id="airHorizon"><i id="bankAngle"></i></span><b id="airAlt"></b></div><div id="airAlert"></div><div id="airData"></div></div>
 <div id="hint"></div><div id="msg"></div>
 <div id="status" hidden><div id="stars"></div><div id="reason"></div><div id="bar"></div></div>
 </section>
@@ -264,9 +298,24 @@ select{background:#143946;border:1px solid #ffffff66;color:var(--paper);padding:
 <div class="panel"><div class="row"><h2>Regional map</h2><button class="ghost" id="mapJournal">Island journal</button><button class="action" id="closeMap">Close <b>×</b></button></div>
 <div id="mapBody">
 <div><canvas id="atlas" width="2016" height="936" aria-label="Road map. Select a destination to navigate."></canvas>
-<div class="chartBar"><span>Scroll to zoom · Drag to pan</span><button id="zoomOut" aria-label="Zoom out">−</button><button id="zoomIn" aria-label="Zoom in">+</button><button id="locate">Find me</button><button id="fit">Full map</button></div>
-<div id="guide"></div></div>
+<div class="chartBar"><button id="railLayer" aria-pressed="false">Rail map</button><span>Scroll to zoom · Drag to pan</span><button id="zoomOut" aria-label="Zoom out">−</button><button id="zoomIn" aria-label="Zoom in">+</button><button id="locate">Find me</button><button id="fit">Full map</button></div>
+<div id="lineKey" hidden></div><div id="guide"></div></div>
 <aside>
+<div id="network">
+<div class="caps">Trains &amp; airports</div>
+<div class="airActions">
+<button id="airStart">Lucente Airport</button><button id="eastStart">East Airport</button>
+<button id="trainStart">Corso station</button><button id="rideStart">Ride a train</button>
+<button id="flyStart">Pilot aircraft</button><button id="showLines">Plan a trip</button>
+</div>
+<div id="flightBoard"></div>
+<div id="routeDetails" hidden>
+<label for="stationChoice">Destination</label><select id="stationChoice"></select>
+<div id="planText"></div>
+<button id="followRail">Guide me</button><button id="toStation">Go to station</button>
+</div>
+<div id="railHelp">Select the rail map to see all 27 stations and plan a journey.</div>
+</div>
 <div class="caps section" id="mapText"></div><div id="travel"></div><div id="sailing"></div>
 <div class="caps section">Optional drives</div><div id="routes"></div>
 <div class="section" id="records"></div>
@@ -319,13 +368,31 @@ window.addEventListener('unhandledrejection',launchError)
 </script>
 <!-- source -->
 <script>
-if(location.protocol==='file:')location.replace('./Porto%20Lucente.html'+location.hash)
+const standalone=new URL('./Porto%20Lucente.html',location.href)
+standalone.hash=location.hash
+if(location.protocol==='file:')location.replace(standalone.href)
 else {
   // Python's static server revalidates by file mtime, rounded to seconds.
   // A fresh URL for every local module avoids mixing edits across reloads.
   const version=Date.now().toString(36)
   const imports={three:'./node_modules/three/build/three.module.js','three/addons/':'./node_modules/three/examples/jsm/'}
   const modules=`
+    marineDynamics
+    rigidContact
+    coastalTerrain
+    travellers
+    airportView
+    transitHud
+    railView
+    planeModel
+    transitMap
+    transitKit
+    transport
+    airTraffic
+    aerodynamics
+    railway
+    railNetwork
+    airfields
     waterBodies
     fluidContact
     wetGeometry
@@ -365,7 +432,35 @@ else {
   map.type='importmap'
   map.textContent=JSON.stringify({imports})
   document.head.append(map)
-  import('./main.js').catch(reason=>launchError({reason}))
+  // A fresh checkout and many static hosts do not serve node_modules.
+  // Keep live source reloads in development. When the module graph cannot
+  // be fetched, serve the matching offline edition instead of a blank page.
+  async function canServe(url,script){
+    try{
+      const res=await fetch(url,{method:'HEAD',cache:'no-store'})
+      if(res.status===405||res.status===501)return true
+      return res.ok&&(!script||/javascript|ecmascript/i.test(res.headers.get('content-type')||''))
+    }catch{return false}
+  }
+  async function startGame(){
+    const entry=new URL('./main.js?run='+version,location.href)
+    const [available,library]=await Promise.all([canServe(entry,true),canServe(imports.three,true)])
+    let fault
+    if(available&&library){
+      try{await import('./main.js');return}
+      catch(error){
+        if(!/failed to fetch|loading dynamically imported module|module script failed|importing a module script failed|disallowed MIME/i.test(String(error)))throw error
+        fault=error
+      }
+    }
+    document.getElementById('progress').textContent='Opening the offline edition…'
+    standalone.searchParams.set('build',version)
+    if(await canServe(standalone,false)){location.replace(standalone.href);return}
+    const detail=fault?.message||(!available?'Cannot serve main.js as JavaScript.':'Missing Three.js in node_modules.')
+    showIssue('Game files unavailable','Serve the folder containing Porto Lucente.html or open that file directly. For source development, install the project dependencies with npm ci.',detail+' Could not open '+standalone.pathname)
+    document.getElementById('errorDetails').open=true
+  }
+  startGame().catch(reason=>launchError({reason}))
 }
 </script>
 <!-- end source -->

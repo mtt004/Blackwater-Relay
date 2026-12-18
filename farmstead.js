@@ -1,6 +1,7 @@
 import {reflectable} from './reflection.js'
 import * as T from 'three'
 import {Masonry} from './districtMesh.js'
+import {airfieldReserve} from './airfields.js'
 import {fields} from './landuse.js'
 import {height,random,shore} from './world.js'
 import {terrainHeight} from './terrain.js'
@@ -236,13 +237,13 @@ export function addFields(w,place,obstacle,open){
       // Keep only one of each pair of facing boundaries. Leave regular
       // openings for farm traffic, and wide verges at road junctions.
       if(dx*1.6+dz<0||r()<.115)continue
-      if(w.shore(x0,z0)<25||!w.clearOfRoads(x0,z0,10)||w.solid(x0,z0,6))continue
+      if(airfieldReserve(x0,z0,8)||w.shore(x0,z0)<25||!w.clearOfRoads(x0,z0,10)||w.solid(x0,z0,6))continue
       const length=hypot(dx,dz)
       const fenced=seed%3===1
       const count=Math.ceil(length/(fenced?3.94:1.68))
       for(let j=0;j<count;j++){
         const u=x0+dx*j/count,v=z0+dz*j/count
-        if(w.tractors.some(t=>(t.x-u)**2+(t.z-v)**2<132)||!w.clearOfRoads(u,v,7.1)||w.solid(u,v,3.4))continue
+        if(airfieldReserve(u,v,5)||w.tractors.some(t=>(t.x-u)**2+(t.z-v)**2<132)||!w.clearOfRoads(u,v,7.1)||w.solid(u,v,3.4))continue
         if(fenced){
           const X=u+dx/count,Z=v+dz/count
           if(!w.clearOfRoads(X,Z,6.62)||w.solid(X,Z,2.5))continue

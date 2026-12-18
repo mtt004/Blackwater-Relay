@@ -52,9 +52,9 @@ export function circuit(home){
   if(!tracks.has(x))tracks.set(x,fairway([
     [x,laneZ],[3085,laneZ],[2537,439],[1752,454],[1148,506],[437,551],
     [-226,642],[-868,699],[-1313,505],[-1584,113],[-1712,-431],
-    [-1579,-1038],[-1141,-1533],[-608,-1793],[56,-1839],[743,-1725],
-    [1211,-1968],[1768,-2252],[2641,-2281],[3464,-2224],
-    [4048,-1888],[4404,-1326],[4486,-529],[4361,74],[4111,laneZ],[x,laneZ]
+    [-1634,-1118],[-1481,-1763],[-1534,-2429],[-1174,-2848],[-297,-3046],
+    [551,-3218],[1043,-3164],[1547,-2963],[2028,-2686],[2528,-2514],[3098,-2505],
+    [3749,-2272],[4233,-2201],[4717,-2113],[4998,-1509],[5102,-651],[4890,-77],[4432,139],[4111,laneZ],[x,laneZ]
   ]))
   return tracks.get(x)
 }
@@ -121,24 +121,31 @@ export function keel(q){
   }
   return q.keel=points
 }
-export function marineBlock(w,h,q,pose){
+function staticContact(w,h,q,x,z){
+  if(w.shore(x,z)>-1.61||w.pier(x,z,1.21)||w.marineObstacle(x,z,1.4,false))return 'Shallows or quay ahead'
+  for(const bridge of bridges){
+    if(abs(z-bridge.z)>14.71||abs(x-bridge.x)>bridge.deck)continue
+    if(bridge.lift){
+      if(h.bridge.phase!=='open')return 'Hold for Lion Bridge'
+      if(abs(x-bridge.x)>21.37)return 'Line up with the centre of the span'
+    }else if(q.airDraft>10.16)return 'Insufficient height under Exchange Bridge'
+  }
+}
+export function marineBlock(w,h,q,pose,planning=false,contact=null){
   const dx=pose.x-w.seaCenter.x,dz=pose.z-w.seaCenter.z
   if(hypot(dx,dz)>w.seaLimit+225)return 'Open sea boundary'
-  for(const other of h.vessels)if(q!==other&&intersects(pose,other,1.34))return 'Give way to '+other.name
-  for(const boat of h.boats||[])if(nearHull(pose,boat.x,boat.z,3.13))return 'Motorboat alongside'
+  if(planning||!h.contacts)for(const other of h.vessels)if(q!==other&&intersects(pose,other,1.34))return 'Give way to '+other.name
+  if(planning||!h.contacts)for(const boat of h.boats||[])if(nearHull(pose,boat.x,boat.z,3.13))return 'Motorboat alongside'
   if(w.shore(pose.x,pose.z)<-q.depth*.68-42)return
   for(const [u,v] of keel(q)){
     const x=pose.x+u*pose.c+v*pose.s,z=pose.z-u*pose.s+v*pose.c
-    if(w.shore(x,z)>-1.61||w.pier(x,z,1.21)||w.marineObstacle(x,z,1.4,false))return 'Shallows or quay ahead'
-    for(const bridge of bridges){
-      if(abs(z-bridge.z)>14.71||abs(x-bridge.x)>bridge.deck)continue
-      if(bridge.lift){
-        if(h.bridge.phase!=='open')return 'Hold for Lion Bridge'
-        if(abs(x-bridge.x)>21.37)return 'Line up with the centre of the span'
-      }else if(q.airDraft>10.16)return 'Insufficient height under Exchange Bridge'
+    const obstruction=staticContact(w,h,q,x,z)
+    if(obstruction){
+      if(contact)Object.assign(contact,{x,z,u,v})
+      return obstruction
     }
   }
-  for(const other of w.moorings)if(nearHull(pose,other.x,other.z,5.6))return 'Moored craft'
+  if(planning||!h.contacts)for(const other of w.moorings)if(nearHull(pose,other.x,other.z,5.6))return 'Moored craft'
 }
 
 export function leaveHelm(q,harbour,world){
@@ -195,8 +202,8 @@ export function helmStep(w,h,q,dt){
   const across=flow&&!q.brake?flow.x*q.c-flow.z*q.s:0
   const drag=power*((q.speed-along)/cruise)**2
   const waveForce=-9.81*(q.pitch||0)*.236
-  const thrust=q.driveForce=power*q.engine*(q.engine<0?.566:1)
-  q.speed=clamp(approach(q.speed+dt*(thrust+waveForce),along,dt*(drag+(q.brake?power*1.53:.042))),-cruise*.618,cruise)
+  const thrust=q.driveForce=power*q.engine*(q.engine<0?.566*clamp(1+(q.speed/cruise+.49)*5):1)
+  q.speed=approach(q.speed+dt*(thrust+waveForce),along,dt*(drag+(q.brake?power*1.53:.042)))
   q.sideSpeed=approach(q.sideSpeed,q.thrust*slow*2.28+across,dt*(q.thrust||q.brake?.98:.22))
   const yawRate=(cutter?.259:q.ferry?.166:.098)*q.rudder*clamp(q.speed/4.4,-1,1)
   const pivot=slow*(cutter?.145:.075)*q.rudder
@@ -204,22 +211,44 @@ export function helmStep(w,h,q,dt){
   q.blocked=''
   if(q.docked||q.landing)return
   const pose=q.trial??={width:q.width,depth:q.depth,cutter:q.cutter,ferry:q.ferry}
-  const tryMotion=(da,forward,side)=>{
-    pose.yaw=q.yaw+da*dt;pose.s=sin(pose.yaw);pose.c=cos(pose.yaw)
-    pose.x=q.x+(pose.s*forward+pose.c*side)*dt
-    pose.z=q.z+(pose.c*forward-pose.s*side)*dt
-    const warning=marineBlock(w,h,q,pose)
-    if(warning){q.blocked=warning;return false}
-    q.x=pose.x;q.z=pose.z;q.yaw=pose.yaw;q.s=pose.s;q.c=pose.c
-    return true
-  }
-  if(!tryMotion(q.rate,q.speed,q.sideSpeed)){
-    if(!tryMotion(0,q.speed,q.sideSpeed)){
-      if(q.sideSpeed&&!tryMotion(0,0,q.sideSpeed))q.sideSpeed=0
-      q.speed=0
+  const contact=q.contactPoint??={}
+  let vx=q.speed*q.s+q.sideSpeed*q.c,vz=q.speed*q.c-q.sideSpeed*q.s
+  for(let pass=0;pass<4;pass++){
+    pose.yaw=q.yaw+q.rate*dt;pose.s=sin(pose.yaw);pose.c=cos(pose.yaw)
+    pose.x=q.x+vx*dt;pose.z=q.z+vz*dt
+    contact.x=NaN
+    const warning=marineBlock(w,h,q,pose,false,contact)
+    if(!warning){
+      q.x=pose.x;q.z=pose.z;q.yaw=pose.yaw;q.s=pose.s;q.c=pose.c
+      break
     }
-    if(!tryMotion(q.rate,0,0))q.rate=0
+    q.blocked=warning
+    // A quay exerts a normal impulse at the part of the keel that hit
+    // it. Preserve tangential motion and let a glancing blow swing the bow.
+    let nx=0,nz=0,rx=0,rz=0
+    if(Number.isFinite(contact.x)){
+      rx=q.c*contact.u+q.s*contact.v;rz=q.c*contact.v-q.s*contact.u
+      const probe=.078+dt*(hypot(vx,vz)+abs(q.rate)*hypot(rx,rz))
+      for(let k=0;k<20;k++){
+        const x=cos(k*PI/10),z=sin(k*PI/10)
+        if(!staticContact(w,h,q,contact.x+x*probe,contact.z+z*probe)){nx+=x;nz+=z}
+      }
+    }else{nx=w.seaCenter.x-q.x;nz=w.seaCenter.z-q.z}
+    if(hypot(nx,nz)<.001){nx=-vx-rz*q.rate;nz=-vz+rx*q.rate}
+    const length=hypot(nx,nz)||1
+    nx/=length;nz/=length
+    const arm=rz*nx-rx*nz
+    const closing=-(nx*vx+nz*vz+q.rate*arm)
+    if(closing<=0)break
+    const i=q.radius2||(q.width**2+q.depth**2)/12
+    const impulse=closing*1.045/(1+arm*arm/i)
+    vx+=nx*impulse;vz+=nz*impulse;q.rate+=arm*impulse/i
+    const lever=rz*nz+rx*nx
+    const friction=clamp((vx*nz-vz*nx+lever*q.rate)/(1+lever**2/i),-impulse*.21,impulse*.21)
+    vx-=nz*friction;vz+=nx*friction;q.rate-=lever*friction/i
   }
+  q.speed=vx*q.s+vz*q.c
+  q.sideSpeed=vx*q.c-vz*q.s
 }
 
 // The crew can take over docking when a vessel reaches its home approach.
@@ -249,7 +278,7 @@ function manoeuvre(w,h,q,berth,resume=null){
     return pose
   }
   const count=ceilSafe((length+abs(yaw)*q.depth*.5)/1.6)
-  for(let i=1;i<=count;i++)if(marineBlock(w,h,q,at(i/count)))return false
+  for(let i=1;i<=count;i++)if(marineBlock(w,h,q,at(i/count),true))return false
   q.pilot={duration,time:0,at,resume}
   q.manual=false;q.cast=0;q.ramp=0;q.elapsed=0
   q.speed=q.rate=q.sideSpeed=q.rudder=q.order=q.thrust=0
@@ -313,20 +342,8 @@ export function stepCargo(h,w,p,t,dt){
     if(q.pilot){pilotStep(w,h,q,dt);continue}
     if(q.manual){helmStep(w,h,q,dt);continue}
     if(q.docked)continue
-    // Distance-based update frequency for the offshore convoy. Keep the
-    // approaches and whichever vessel the player is on at simulation rate.
-    const local=q===p.deck||abs(q.x-p.x)+abs(q.z-p.z)<1100||q.progress<148||q.progress>voyageTime-148
-    q.elapsed=(q.elapsed||0)+dt
-    if(!local&&q.elapsed<.25)continue
-    const next=min(voyageTime,q.progress+q.elapsed)
-    q.elapsed=0
+    const next=min(voyageTime,q.progress+dt)
     const pose=voyage(q,next,q.trial??={width:q.width,depth:q.depth})
-    const obstruction=h.vessels.find(a=>a!==q&&intersects(pose,a,2.18))
-    if(obstruction||(p.mode==='boat'||p.swim)&&nearHull(pose,p.x,p.z,3.32)){
-      q.speed=0
-      q.blocked='Waiting for clear water'
-      continue
-    }
     q.blocked=''
     Object.assign(q,pose)
     q.progress=next

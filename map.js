@@ -1,3 +1,4 @@
+import {drawAirfields,transitOverlay,selectTransport} from './transitMap.js'
 import {relief} from './relief.js'
 import {localPoint} from './marine.js'
 import {diveSites} from './diveSites.js'
@@ -19,7 +20,7 @@ export function cartography(game,mini,atlas){
   const ctx=chart.getContext('2d',{alpha:false})
   ctx.scale(precision,precision)
   ctx.translate(-left,-top)
-  ctx.drawImage(images.relief||relief(width,depth),left,top,width,depth)
+  ctx.drawImage((images.relief?.width===width/4&&images.relief?.height===depth/4?images.relief:relief(width,depth)),left,top,width,depth)
   for(const a of fields()){
     ctx.fillStyle=['','#cda5538c','#92a66f8c','#ba745889','#f4ca5e91','#c09a639c','#51855aa3','#e6b36d99'][a.type]
     ctx.beginPath()
@@ -44,6 +45,7 @@ export function cartography(game,mini,atlas){
     for(const p of r.points)ctx.lineTo(p.x,p.z)
     ctx.stroke()
   }
+  drawAirfields(ctx)
   ctx.fillStyle='#fff1cc'
   for(const d of w.docks)ctx.fillRect(d.x-4,d.z-28,8,56)
   for(const d of [station,...terminals]){
@@ -92,7 +94,7 @@ export function cartography(game,mini,atlas){
     const {p,boats,sim,tour}=game
     const canvas=full?atlas:mini,g=canvas.getContext('2d')
     if(!full&&p.inside&&!p.scope&&!p.ride){floorPlan(g,p,game.camYaw);return}
-    const scale=full?atlas.width*zoom/span:p.deck&&!sim.stars?p.mode==='ship'?Math.min(.88,126/p.deck.depth):2.6:sim.stars?Math.min(1.24,143/Math.max(100,sim.searchRadius)):clamp(1.92-Math.abs(p.speed)*.033,.77,1.92)
+    const scale=full?atlas.width*zoom/span:p.mode==='plane'?clamp(1.11-Math.abs(p.speed)*.02,.149,1.11):p.metro?.55:p.deck&&!sim.stars?p.mode==='ship'?Math.min(.88,126/p.deck.depth):2.6:sim.stars?Math.min(1.24,143/Math.max(100,sim.searchRadius)):clamp(1.92-Math.abs(p.speed)*.033,.77,1.92)
     const x=full?atlas.width/2-midX*scale:190-p.x*scale,y=full?atlas.height/2-midZ*scale:190-p.z*scale
     const pos=a=>[x+a.x*scale,y+a.z*scale]
     const edge=a=>{
@@ -259,6 +261,7 @@ export function cartography(game,mini,atlas){
       dot(u,v,17,'#0f525140','#70ffff',4)
       if(dist(tour.target,p)>114&&!full)dot(u,v,8,'#8fffff','#104349',3)
     }
+    transitOverlay(game,g,full,pos,zoom,label,dot)
     label('N',full?atlas.width-54:190,full?62:40,full?32:22,'white')
     g.save()
     g.translate(...pos(p));g.rotate(-p.yaw)
@@ -279,6 +282,7 @@ export function cartography(game,mini,atlas){
   atlas.onclick=e=>{
     if(panned)return
     const pin=pointer(e)
+    if(selectTransport(game,pin,zoom)){draw(true);return}
     const site=diveSites.find(a=>game.life.record.charts.includes(a.id)&&dist(a,pin)<49/zoom)
     const place=game.life.doors.find(a=>Math.min(dist(a,pin),dist(a.entry,pin))<55/zoom)
     if(game.tour.run||game.tour.pin&&dist(pin,game.tour.pin)<40/zoom)game.tour.cancel()

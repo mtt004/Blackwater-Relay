@@ -37,6 +37,9 @@ export class Sound{
     this.motor=source('triangle',42);this.motor2=source('sawtooth',43)
     this.siren=source('sine',660);this.horn=source('sawtooth',370);this.horn2=source('triangle',445)
     this.wind=noise(600);this.road=noise(160);this.step=noise(280);this.hit=noise(400)
+    this.traction=source('sine',83);this.railSlip=noise(459)
+    this.doorChime=source('sine',746);this.liftWheel=source('triangle',73)
+    this.prop=source('triangle',71);this.prop2=source('sine',73);this.exhaust=noise(490)
     this.phase=0
     this.spray=noise(2450);this.tyres=noise(1200)
   }
@@ -50,7 +53,9 @@ export class Sound{
       if(hz)voice.pitch.setTargetAtTime(hz,t,.046)
     }
     const {bridge,ferry}=sim.harbour
-    const attenuation=(a,d)=>1/(1+((p.x-a.x)**2+(p.z-a.z)**2)/(d*d))
+    const travel=game.transport,rail=travel?.railState,plane=travel?.plane
+    const outdoors=(1-.93*(travel?.shelter||0))*(plane?.035:p.inside?.26:1)
+    const attenuation=(a,d)=>outdoors/(1+((p.x-a.x)**2+(p.z-a.z)**2)/(d*d))
     const bell=(bridge.phase==='warning'||bridge.phase==='securing')?
       .085*attenuation(liftSite,95)*Math.exp(-7*(bridge.elapsed%.63)):0
     set(this.bell,bell)
@@ -69,21 +74,52 @@ export class Sound{
       if(c.siren)police=Math.max(police,1/(1+d*.049))
       cars+=Math.min(1,c.speed*.08)/(1+d*d*.014)
     }
+    // Track noise depends on actual bogie speed and curvature. Wheel joints
+    // repeat by track distance. Motors run up in pitch under tractive load.
+    let train=rail?.train||null,distance=train?0:Infinity
+    if(!train&&rail?.stage==='platform'&&!rail.lift){
+      for(const q of travel.rail.byLine.get(rail.line)){
+        const gap=Math.abs(q.s-rail.stop.s)
+        if(gap<distance){distance=gap;train=q}
+      }
+    }
+    const speed=train?.speed||0,ratio=Math.min(1,speed/34)
+    const pass=train?Math.min(1,18/Math.max(12,distance)):0
+    const load=Math.min(1,Math.abs(train?.effort||0)/143000)
+    const joints=train?Math.exp(-Math.abs(Math.sin(train.s*Math.PI/18))*13):0
+    const warning=train&&train.dwell>1.28&&train.dwell<3.15
+    const chime=warning?.105*pass*Math.exp(-9*(train.dwell%.51)):0
+    set(this.traction,pass*ratio*(.018+load*.088),52+speed*8.3)
+    set(this.railSlip,pass*(.028+ratio*(.195+joints*.15)),170+speed*12+Math.min(1,train?.brake||0)*250*ratio)
+    set(this.doorChime,chime,train&&train.dwell<2.04?782:989)
+    const moving=rail?.lift&&rail.lift.age>.51&&rail.lift.age<rail.lift.time-.51
+    set(this.liftWheel,moving?.042:0,65+Math.sin(t*.54)*1.5)
+    let enginePlane=plane,range=Infinity
+    if(!plane&&travel&&!rail)for(const q of travel.aviation.planes){
+      if(!q.active)continue
+      const d=Math.hypot(q.x-p.x,q.z-p.z,q.y-p.y)
+      if(d<range){enginePlane=q;range=d}
+    }
+    const rpmProp=enginePlane?.rpm||0
+    const propLevel=(plane?(travel.airView?.74:1):outdoors/(1+(range/45)**2))*rpmProp
+    set(this.prop,propLevel*.125,44+64*rpmProp)
+    set(this.prop2,propLevel*.109,43.8+65.3*rpmProp)
+    set(this.exhaust,propLevel*(.115+.128*rpmProp),292+rpmProp*484)
     const surf=Math.max(0,1-Math.max(0,game.world.shore(p.x,p.z))/48)
     const tractor=p.vehicle?.kind==='tractor'
     const rpm=tractor?28+v*2.6+Math.abs(p.accelerator)*12:p.mode==='boat'?44+v*3.6:37+Math.min(99,v*6.6-Math.floor(v/10)*38)+12*(p.accelerator||0)
-    set(this.spray,game.wetness*(.048+Math.min(v,27)*.003),2350+v*25)
+    set(this.spray,outdoors*game.wetness*(.048+Math.min(v,27)*.003),2350+v*25)
     set(this.tyres,(p.skid||0)*.24,860+Math.sin(t*34)*85+v*23)
     set(this.motor,p.vehicle?.105:0,rpm)
     set(this.motor2,tractor?.037:p.vehicle?.024:0,rpm*2+.4)
-    set(this.wind,.024+v*.006+surf*(.14+.07*Math.sin(t*1.6)),580+v*32)
-    set(this.road,.074+Math.min(.54,cars*.18),148+v*6)
-    set(this.siren,police*.14,737+233*Math.sin(t*(sim.stars>2?8:3.7)))
+    set(this.wind,outdoors*(.024+v*.006+surf*(.14+.07*Math.sin(t*1.6)))+(plane?Math.min(.15,plane.ias*.00158):0),580+v*19)
+    set(this.road,outdoors*(.074+Math.min(.54,cars*.18)),148+v*6)
+    set(this.siren,outdoors*police*.14,737+233*Math.sin(t*(sim.stars>2?8:3.7)))
     const horn=p.vehicle&&keys.has('KeyH')
     set(this.horn,horn?.073:0);set(this.horn2,horn?.084:0)
-    if(!p.vehicle&&!game.jump)this.phase+=v*dt/(v<3?.74:1.24)
+    if(!p.vehicle&&!game.jump&&p.mode==='foot')this.phase+=v*dt/(v<3?.74:1.24)
     const beat=this.phase%1
-    set(this.step,p.vehicle||game.jump||v<.2?0:.48*Math.exp(-15*beat),320+beat*820)
+    set(this.step,p.mode!=='foot'||game.jump||v<.2?0:.48*Math.exp(-15*beat),(rail?520:320)+beat*820)
     set(this.hit,game.crash*.84,150+game.crash*580)
   }
 }

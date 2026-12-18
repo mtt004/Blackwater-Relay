@@ -180,7 +180,7 @@ export class Roam{
   }
   advance(dt){
     const g=this.game,{p,sim,world}=g,t=sim.time,r=this.run
-    if(t-this.lastScan>.4||t<this.lastScan){
+    if(!p.metro&&p.mode!=='plane'&&(t-this.lastScan>.4||t<this.lastScan)){
       this.lastScan=t
       for(const place of world.places){
         if(dist(p,place)<59&&!this.record.places.includes(place.name)){
