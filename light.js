@@ -22,7 +22,7 @@ function cityProbe(){
   return probe
 }
 export function lighting(scene,renderer,world){
-  scene.environment=cityProbe()
+  let probe
   renderer.toneMapping=T.ACESFilmicToneMapping
   scene.fog=new T.Fog(0xbed9df,125,310)
   const sun=new T.DirectionalLight(0xffe0b1,2.55)
@@ -45,6 +45,11 @@ export function lighting(scene,renderer,world){
   const tmp=new T.Color()
   let lastX=Infinity,lastZ=Infinity,last=-1,lastDay=-1
   return (p,q,time,frame,game,camera)=>{
+    // Avoid the floating point cubemap conversion on entry-level hardware.
+    // Direct sunlight, hemisphere fill and the analytic sky stay enabled.
+    scene.environment=q.economy?null:(probe??=cityProbe())
+    const type=q.economy?T.BasicShadowMap:T.PCFShadowMap
+    if(renderer.shadowMap.type!==type){renderer.shadowMap.type=type;last=-1}
     const day=clamp(game?.daylight??1,0,1),rain=clamp(game?.wetness??0,0,1)
     const noon=fade(day,.45,1),dawn=fade(day,.01,.45)
     const sunset=dawn*(1-noon)

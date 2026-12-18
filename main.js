@@ -1,3 +1,4 @@
+import {FramePacer} from './frameBudget.js'
 import {journal} from './journal.js'
 import {discoveryAtSea,diveHint} from './diveSites.js'
 import {goOverboard,swimmingAction} from './swim.js'
@@ -17,8 +18,30 @@ import {loadImages,artQuality} from './assets.js'
 import {dist} from './play.js'
 
 const $=id=>document.getElementById(id)
+function settings(){
+  const cfg={preset:0,density:35,volume:45,adaptive:true,counter:false,weather:'Changing',sky:'Cycle',version:2}
+  try{
+    const saved=JSON.parse(localStorage.getItem('porto-lucente-v1')||'{}')
+    if(!saved||typeof saved!=='object')return cfg
+    if(Number.isInteger(saved.preset)&&presets[saved.preset])cfg.preset=saved.preset
+    cfg.density=Math.round(presets[cfg.preset].density*100)
+    if(Number.isFinite(saved.density)&&(cfg.preset!==0||saved.version===2||saved.density!==75))
+      cfg.density=clamp(saved.density,25,150)
+    if(Number.isFinite(saved.volume))cfg.volume=clamp(saved.volume,0,100)
+    for(const key of ['adaptive','counter'])if(typeof saved[key]==='boolean')cfg[key]=saved[key]
+    if(['Changing','Clear','Rain'].includes(saved.weather))cfg.weather=saved.weather
+    if(['Cycle','Midday','Sunset','Twilight'].includes(saved.sky))cfg.sky=saved.sky
+  }catch{}
+  return cfg
+}
+const config=settings()
 let context,contextError
-try{context=$('city').getContext('webgl2',{antialias:true,powerPreference:'high-performance'})}catch(e){contextError=e.message}
+for(const options of [{antialias:config.preset!==0,powerPreference:config.preset===0?'low-power':'high-performance'},{}]){
+  try{
+    context=$('city').getContext('webgl2',options)
+    if(context)break
+  }catch(e){contextError=e.message}
+}
 if(context)boot()
 else window.showIssue('3D graphics unavailable','This game needs WebGL 2. Turn on graphics acceleration in Chrome or Edge and restart the browser. If the problem continues, check your graphics driver or try another device.',contextError||'The browser declined a WebGL 2 context.')
 
@@ -32,12 +55,13 @@ const stage=(title,amount)=>{
   return new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)))
 }
 async function boot(){
-stream.start()
-const config={preset:0,density:75,volume:45,adaptive:true,counter:false,weather:'Changing',sky:'Cycle'}
-try{Object.assign(config,JSON.parse(localStorage.getItem('porto-lucente-v1')))}catch{}
+stream.budget(config.preset===0)
+// A second copy of the city graph in a worker is expensive on small devices.
+// The light preset builds small visible tiles on the existing thread.
+if(config.preset!==0)stream.start()
 await Promise.all([prepareActors(),loadImages(f=>{$('loadMeter').value=f*.18},config.preset)])
 await stage('Laying out the city…',.18)
-const game=new Game(makeWorld()),{sim,p,world}=game
+const game=new Game(makeWorld(),config.preset,config.density/100),{sim,p,world}=game
 let storage
 try{storage=localStorage}catch{}
 const tour=game.tour=new Roam(game,storage)
@@ -47,6 +71,14 @@ const view=new View(game,$('city'),context),sound=new Sound()
 await stage('Drawing the road map…',.58)
 const drawMap=cartography(game,$('mini'),$('atlas'))
 await stage('Preparing light and reflections…',.72)
+const pacer=new FramePacer()
+let requested=false,preview=0,lastHUD=-1
+function schedule(){
+  if(!requested&&!window.launchStopped&&!document.hidden&&(screen==='hud'||screen==='intro')){
+    requested=true
+    requestAnimationFrame(loop)
+  }
+}
 let playing=false,screen='intro',prev=performance.now(),frames=0,elapsed=0,acc=0,fps=0,lastMap=0
 function save(){
   try{localStorage.setItem('porto-lucente-v1',JSON.stringify(config))}catch{}
@@ -57,7 +89,7 @@ function show(next){
   game.keys.clear()
   if(next==='map'){
     updateAtlas()
-    view.prepareMap()
+    if(!sim.economy)view.prepareMap()
     if(!sim.stars)view.prime(tour.routes[5].path[8],1800)
   }
   if(next!=='map')stream.trim()
@@ -69,9 +101,10 @@ function show(next){
   if(next!=='hud')sound.update(game,0,0)
   prev=performance.now();acc=elapsed=frames=0
   view.budget.resume()
+  lastHUD=-1;lastMap=-1;preview=0;pacer.reset();schedule()
 }
 function play(){
-  sound.start()
+  if(config.volume>0)sound.start()
   playing=true
   show('hud')
 }
@@ -82,6 +115,9 @@ function apply(){
   const q=presets[config.preset]||presets[0]
   if(q!==view.q){
     const i=presets.indexOf(q)
+    stream.budget(q.economy)
+    if(q.economy)stream.stop()
+    else stream.start()
     view.setQuality(i)
     artQuality(i).catch(e=>console.error('Unable to switch material resolution',e))
   }
@@ -92,8 +128,14 @@ function apply(){
   for(const id of ['sky','weather'])$(id).value=config[id]
   $('percent').textContent=config.density+'%'
   $('volumeLabel').textContent=config.volume+'%'
+  game.preset=config.preset
   game.density=config.density/100
+  if(sim.economy!==(config.preset===0)){
+    sim.economy=config.preset===0
+    sim.nearby(p)
+  }
   $('perf').hidden=!config.counter
+  if(playing&&config.volume>0&&!sound.ctx&&screen==='menu')sound.start()
   if(!config.adaptive&&(view.scale!==1||view.renderQ!==view.q))view.resetScale()
   save()
 }
@@ -219,7 +261,7 @@ $('fullscreen').onclick=async()=>{
   try{if(document.fullscreenElement)await document.exitFullscreen()
   else await document.documentElement.requestFullscreen()}catch{$('fullscreen').textContent='Use F11 for full screen'}
 }
-window.addEventListener('resize',()=>view.resize())
+window.addEventListener('resize',()=>{view.resize();preview=0;schedule()})
 $('city').addEventListener('webglcontextlost',e=>{
   e.preventDefault()
   game.keys.clear()
@@ -235,7 +277,10 @@ $('city').addEventListener('webglcontextrestored',()=>{
   show(screen==='hud'?'menu':screen)
 })
 window.addEventListener('blur',()=>{if(screen==='hud')show('menu')})
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&screen==='hud')show('menu')})
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden&&screen==='hud')show('menu')
+  if(!document.hidden){prev=performance.now();pacer.reset();schedule()}
+})
 window.addEventListener('keydown',e=>{
   if(e.altKey||e.ctrlKey||e.metaKey)return
   const key=e.code
@@ -301,7 +346,10 @@ window.addEventListener('keydown',e=>{
   game.keys.add(key)
 })
 window.addEventListener('keyup',e=>game.keys.delete(e.code))
-$('city').onpointerdown=e=>$('city').setPointerCapture(e.pointerId)
+$('city').onpointerdown=e=>{
+  // Some touchpads cancel the active pointer before this event is delivered.
+  try{$('city').setPointerCapture?.(e.pointerId)}catch(e){if(e.name!=='NotFoundError')throw e}
+}
 $('city').onpointermove=e=>{
   if(screen==='hud'&&e.buttons)game.look(e.movementX*.005,e.movementY*.004)
 }
@@ -309,10 +357,10 @@ $('city').oncontextmenu=e=>e.preventDefault()
 $('city').onwheel=e=>view.zoom=clamp(view.zoom+e.deltaY*.001,.64,1.73)
 
 function hud(){
-  if(sim.time-lastMap>.063||sim.time<lastMap){
+  if(sim.time-lastMap>(sim.economy?.192:.063)||sim.time<lastMap){
     lastMap=sim.time
     drawMap(false)
-    $('name').textContent=p.inside?p.inside.name:p.swim?(p.swim.submerged?'Diving':'Swimming')+'  ·  '+district(p.x,p.z):p.deck?p.deck.name+(p.cabin?'  ·  Wheelhouse':p.upper?'  ·  Upper deck':'  ·  Main deck'):district(p.x,p.z)
+    $('name').textContent=p.inside?p.lobby?p.inside.place.name+'  ·  Lobby':p.inside.name:p.swim?(p.swim.submerged?'Diving':'Swimming')+'  ·  '+district(p.x,p.z):p.deck?p.deck.name+(p.cabin?'  ·  Wheelhouse':p.upper?'  ·  Upper deck':'  ·  Main deck'):district(p.x,p.z)
     $('wallet').textContent=p.inside&&!p.scope&&!p.ride?game.life.record.credits+' cr   ·   J to open journal':''
     $('conditions').textContent=(game.daylight>.65?'Daylight':game.daylight>.24?'Golden hour':'Twilight')+'   /   '+(game.wetness>.32?'Rain':'Clear')
     const r=tour.run
@@ -361,7 +409,8 @@ function hud(){
   $('msg').textContent=sim.warning||game.message||(p.vehicle?.hydro?.stalled?'Engine flooded   ·   E to escape':'')||(helm&&p.deck.blocked)||sim.harbour.info(p)||diveHint(game)||game.life.hint()||(helm&&p.deck.docked?(p.deck.side<0?'Hold S to reverse out':'Hold W to leave the berth'):'')||(!action&&deckHint(game)||'')
 }
 function measure(dt){
-  if(config.adaptive&&view.frame>10)view.adapt(dt)
+  if(config.adaptive&&view.frame>10&&screen==='hud')view.adapt(dt)
+  if(!config.counter)return
   elapsed+=dt;frames++
   if(elapsed<1.25)return
   fps=frames/elapsed
@@ -370,22 +419,33 @@ function measure(dt){
   $('perf').textContent=Math.round(fps)+' FPS · '+c.width+' × '+c.height+' · '+info.calls+' draws · '+Math.round(info.triangles/1000)+'k tris'
 }
 function loop(now){
-  if(window.launchStopped){requestAnimationFrame(loop);return}
+  requested=false
+  if(window.launchStopped||document.hidden||screen!=='intro'&&screen!=='hud')return
+  if(sim.economy&&screen==='intro'){
+    // Populate the opening shot, then leave the finished canvas in place.
+    if(preview>=8)return
+    if(preview&&now-prev<118){schedule();return}
+    preview++
+  }else if(!pacer.due(now,sim.economy)){schedule();return}
   const raw=(now-prev)*.001
   const dt=clamp(raw,0,.16)
   prev=now
   if((screen==='hud'||screen==='intro')&&!document.hidden){
     conditions(dt)
     acc+=dt
-    while(acc>=1/60){
-      if(screen==='intro')sim.step(1/60,p,game.density)
-      else {game.step(1/60);tour.advance(1/60)}
-      acc-=1/60
+    const step=sim.economy?1/30:1/60
+    while(acc>=step){
+      if(screen==='intro')sim.step(step,p,game.density)
+      else {game.step(step);tour.advance(step)}
+      acc-=step
     }
     view.draw(dt,screen==='intro')
     if(shutter)snapshot()
     if(screen==='hud'){
-      hud()
+      if(!sim.economy||sim.time-lastHUD>=.065||lastHUD>sim.time){
+        lastHUD=sim.time
+        hud()
+      }
       sound.update(game,dt,config.volume*.01)
       if(sim.arrested)show('arrest')
     }
@@ -395,8 +455,8 @@ function loop(now){
       prev=performance.now()
     }else if(raw>0)measure(raw)
   }
-  requestAnimationFrame(loop)
+  schedule()
 }
 if(location.hash==='#check')window.testCity={game,view,stream,show,play,get fps(){return fps},get screen(){return screen}}
-requestAnimationFrame(loop)
+schedule()
 }

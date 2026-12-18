@@ -1,3 +1,4 @@
+import {shareSurface} from './wetGeometry.js'
 import * as T from 'three'
 import {decodeActors,encodeActors} from './actorCache.js'
 import {baked,sources,unpackData} from './assets.js'
@@ -250,7 +251,7 @@ export class Model {
     }
     if(caps){
       this.face(c,rows[0])
-      this.face(c,rows.at(-1).slice().reverse())
+      this.face(c,rows[rows.length-1].slice().reverse())
     }
   }
 
@@ -304,7 +305,9 @@ const templates=new Map()
 export function actorLibrary(){return encodeActors(templates)}
 export async function prepareActors(){
   const bytes=await unpackData(sources.models)
-  if(bytes)for(const [key,item] of decodeActors(bytes))templates.set(key,item)
+  if(bytes)try{
+    for(const [key,item] of decodeActors(bytes))templates.set(key,item)
+  }catch(e){console.warn('Building the character library locally.',e.message)}
   return templates.size
 }
 
@@ -320,6 +323,7 @@ export function instantiate(key,far,build,colors,plate=0){
   // Each instance owns its buffers. Disposing a streamed-out actor never
   // invalidates another actor using the same template.
   const {bones,slots,windows}=template,geometry=template.geometry.clone()
+  shareSurface(geometry,template.geometry)
   const {color,uv}=geometry.attributes
   const col=new T.Color()
   for(const [name,indices] of slots){

@@ -62,7 +62,7 @@ export function roadGrid(w){
     function at(d){
       if(sections.has(d))return sections.get(d)
       const sample=roadSection(r,d)
-      const owner=d<0?r.points[0]:d>length?r.points.at(-1):sample
+      const owner=d<0?r.points[0]:d>length?r.points[r.points.length-1]:sample
       sample.key=Math.floor(owner.x/size)*100+Math.floor(owner.z/size)
       sections.set(d,sample)
       return sample

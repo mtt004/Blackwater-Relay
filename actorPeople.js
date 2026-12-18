@@ -27,7 +27,7 @@ export function shades(kind,seed){
 // A continuous angular parameter places the texture seam on the inside of
 // sleeves and legs. Rows are [height, horizontal radii, centre, occlusion].
 function garment(m,mat,rows,n,side=1,fold=.002){
-  const start=rows[0][0],end=rows.at(-1)[0]
+  const start=rows[0][0],end=rows[rows.length-1][0]
   const jeans=mat===denim
   const rings=rows.map(([y,rx,rz,z=0,x=0,ao=1],i)=>Array.from({length:n+1},(_,j)=>{
     const t=(y-start)/(end-start),a=TAU*j/n+(side>0?PI:0)
@@ -43,7 +43,7 @@ function garment(m,mat,rows,n,side=1,fold=.002){
   }))
   m.patch(mat,rings)
   m.face(mat,rings[0].slice(0,-1))
-  m.face(mat,rings.at(-1).slice(0,-1).reverse())
+  m.face(mat,rings[rings.length-1].slice(0,-1).reverse())
 }
 
 function head(m,player,officer,style){

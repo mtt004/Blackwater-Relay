@@ -1,3 +1,4 @@
+import {localPoint} from './marine.js'
 import {publicDoors,insidePosition,roomStation,wheelRide} from './venues.js'
 import {fields} from './landuse.js'
 import {diveSites,closestSite} from './diveSites.js'
@@ -34,7 +35,7 @@ const timeLeft=(d,key)=>max(0,Math.ceil((d.cooldowns[key]||0)-d.elapsed))
 export class IslandLife{
   constructor(game){
     this.g=game
-    this.doors=publicDoors(game.world)
+    this.doors=game.world.entrances=publicDoors(game.world)
     this.record=custom()
     this.changed=0
     this.clock=0
@@ -45,10 +46,18 @@ export class IslandLife{
     this.tour=tour
     const d=this.record=Object.assign(custom(),tour.record.island)
     for(const [k,v] of Object.entries(custom())){
-      if(Array.isArray(v)?!Array.isArray(d[k]):typeof v==='number'?!Number.isFinite(d[k])||d[k]<0:!d[k]||typeof d[k]!==typeof v)d[k]=v
+      if(Array.isArray(v)?!Array.isArray(d[k]):typeof v==='number'?!Number.isFinite(d[k])||d[k]<0:!d[k]||typeof d[k]!==typeof v||Array.isArray(d[k]))d[k]=v
     }
-    d.visited=d.visited.filter(id=>this.doors[id])
-    for(const key of ['charts','finds','unveiled','restored'])d[key]=d[key].filter(id=>diveSites[id])
+    for(const [key,batch] of Object.entries(d.production)){
+      if(!['oil','flour','bread'].includes(key)||!batch||!Number.isFinite(batch.finish)||!Number.isInteger(batch.count)||batch.count<1||batch.count>4)delete d.production[key]
+    }
+    for(const key of Object.keys(d.photos)){
+      const photo=d.photos[key]
+      if(![0,1,9,10].includes(Number(key))||typeof photo?.url!=='string'||!photo.url.startsWith('data:image/jpeg;base64,'))delete d.photos[key]
+    }
+    for(const bucket of [d.sales,d.cooldowns])for(const key in bucket)if(!Number.isFinite(bucket[key]))delete bucket[key]
+    d.visited=d.visited.filter(id=>Number.isInteger(id)&&this.doors[id])
+    for(const key of ['charts','finds','unveiled','restored'])d[key]=d[key].filter(id=>Number.isInteger(id)&&diveSites[id])
     if(!d.charts.includes(0))d.charts.unshift(0)
     if(!compounds.includes(d.fitted))d.fitted='standard'
     this.g.sim.starter.tyres=d.fitted
@@ -86,7 +95,7 @@ export class IslandLife{
   sell(k,port=false){
     const d=this.record,p=this.g.p
     const a=p.inside
-    if(!Object.hasOwn(gains,k)||k==='olives'||!d[k]||a?.id!==(port?13:6)||roomStation(a,p)?.id!==(port?'right':'left'))return false
+    if(!Object.prototype.hasOwnProperty.call(gains,k)||k==='olives'||!d[k]||a?.id!==(port?13:6)||roomStation(a,p)?.id!==(port?'right':'left'))return false
     const n=min(d[k],port?6:3),amount=this.price(k,port)*n
     d[k]-=n;d.deals++
     d.sales[k]=(d.sales[k]||0)+n
@@ -143,31 +152,41 @@ export class IslandLife{
       this.keep()
     }]
   }
-  enter(door){
+  cross(door){
     const g=this.g,p=g.p,d=this.record
-    if(g.sim.stars)return g.toast('Lose the patrols to enter')
-    if(p.mode!=='foot'||p.deck||p.swim)return
-    this.tour?.cancel()
-    this.enteredFirst=g.firstPerson
-    Object.assign(p,insidePosition(door,0,door.depth*.5-2.22),{inside:door,speed:0,impact:null,wading:0})
-    g.vx=g.vz=g.jump=g.vy=0
-    g.firstPerson=true;g.camYaw=p.yaw;g.pitch=.064
-    this.transition=g.sim.time
-    if(!d.visited.includes(door.id)){
+    const {u,v}=localPoint(door,p)
+    if(!p.inside){
+      if(v>door.outer||v<door.front-.58||abs(u)>door.half-.311)return
+      p.inside=door
+      p.lobby=!!door.lift
+      p.wading=0
+      if(this.tour?.pinKind==='venue'&&this.tour.pin===door.entry)this.tour.cancel()
+    }else if(v>door.outer&&(!door.lift||p.lobby)){
+      p.inside=null;p.lobby=false
+      return
+    }
+    // Crossing the middle of the car starts travel. The two trigger lines
+    // are separated, so standing still after the doors open never reverses it.
+    if(door.lift&&(p.lobby?v<door.edge+1.54:v>door.edge+2.1)){
+      p.elevator={up:p.lobby,time:0,duration:2.18+door.lift*.021,fraction:p.lobby?0:1,closed:0}
+      g.vx=g.vz=g.jump=g.vy=0
+      return
+    }
+    if(!p.lobby&&v<door.edge-.42&&!d.visited.includes(door.id)){
       d.visited.push(door.id)
       this.keep(door.name+'   ·   Added to your journal   ·   J')
-    }else g.toast(door.name+'   ·   Walk up to a counter and press E',2.8)
+    }
   }
-  exit(){
-    const g=this.g,p=g.p,a=p.inside
-    if(!a)return
-    const pos=a.entry
-    Object.assign(p,{...pos,inside:null,scope:null,ride:null,yaw:a.yaw,speed:0})
-    g.firstPerson=!!this.enteredFirst;g.pitch=.138;g.camYaw=a.yaw
-    g.vx=g.vz=g.jump=g.vy=0
-    p.y=g.ground(p)
-    this.transition=g.sim.time
-    g.toast(a.place.name,1.74)
+  liftStep(dt){
+    const p=this.g.p,a=p.elevator
+    a.time+=dt
+    const travel=Math.min(1,Math.max(0,(a.time-.55)/a.duration))
+    const smooth=travel*travel*(3-2*travel)
+    a.fraction=a.up?smooth:1-smooth
+    a.closed=Math.max(0,Math.min(1,a.time/.5,(a.duration+1.1-a.time)/.5))
+    if(a.time>=a.duration+1.1){
+      p.lobby=!a.up;p.elevator=null
+    }
   }
   route(id){
     const a=this.doors[id],g=this.g
@@ -179,7 +198,7 @@ export class IslandLife{
     if(!this.record.visited.includes(id)||g.sim.stars||!a)return false
     this.tour?.cancel()
     g.reset(a.entry)
-    g.toast(a.place.name+'   ·   E to enter')
+    g.toast(a.place.name+'   ·   Walk through the entrance')
     return true
   }
   pinDive(site){
@@ -227,8 +246,7 @@ export class IslandLife{
     return true
   }
   nearestDoor(p){
-    const a=this.doors.find(a=>abs(a.entry.x-p.x)<4.32&&abs(a.entry.z-p.z)<4.32&&where(p,a.entry)<4.32)
-    return a
+    for(const a of this.doors)if(abs(a.entry.x-p.x)<5.2&&abs(a.entry.z-p.z)<5.2&&where(p,a.entry)<5.2)return a
   }
   scope(door){
     const g=this.g,p=g.p
@@ -242,7 +260,7 @@ export class IslandLife{
       const door=p.ride.door
       p.ride=null
       Object.assign(p,insidePosition(door,0,door.depth*.5-2.22))
-      g.firstPerson=true;g.camYaw=p.yaw
+      g.firstPerson=!!this.rideView;g.camYaw=p.yaw
     }
     if(p.scope){g.firstPerson=p.scope.old;p.scope=null;g.camYaw=p.inside.yaw+PI}
     g.pitch=.096;g.message=''
@@ -262,6 +280,7 @@ export class IslandLife{
         return ['Board a gondola',()=>{
           const t=g.sim.time,pod=round((-PI*.5-t*.106)*10/PI)
           const p=g.p
+          this.rideView=g.firstPerson
           p.ride={pod,door,start:t}
           p.speed=0;g.camYaw=door.yaw;g.pitch=.21
           g.firstPerson=true
@@ -340,18 +359,15 @@ export class IslandLife{
     if(p.inside){
       const site=roomStation(p.inside,p)
       if(!site)return
-      if(site.id==='exit')return {title:site.label,run:()=>this.exit()}
       const [title,run]=this.station(p.inside,site.id==='right')
       return {title,run}
     }
-    const door=this.nearestDoor(p)
-    if(door)return {title:'Enter '+door.place.name,run:()=>this.enter(door)}
   }
   savePhoto(url){
     const door=this.photo
     if(!door)return
     const d=this.record,id=door.id
-    const previous=Object.hasOwn(d.photos,id)
+    const previous=Object.prototype.hasOwnProperty.call(d.photos,id)
     d.photos[id]={url,hour:this.g.daylight,wet:this.g.wetness}
     this.photo=null
     if(previous)this.keep('Replaced print in the Atlas gallery')
@@ -377,6 +393,7 @@ export class IslandLife{
   }
   step(dt){
     const g=this.g,p=g.p,d=this.record,last=d.elapsed
+    if(p.elevator)this.liftStep(dt)
     d.elapsed+=dt
     if(floor(d.elapsed/128)!==floor(last/128))d.sales={}
     if(p.ride){
@@ -411,7 +428,13 @@ export class IslandLife{
   hint(){
     const p=this.g.p
     if(p.scope||p.ride)return 'E photo   ·   X return   ·   Drag to look'
-    if(p.inside)return '1   '+p.inside.left+'    /    2   '+p.inside.right+'    ·    E at a counter or exit'
+    if(p.elevator)return (p.elevator.up?'Ascending to '+p.inside.name:'Returning to street')+'   ·   '+round(p.inside.lift*p.elevator.fraction)+' m'
+    if(p.lobby)return 'Walk into the lift for '+p.inside.name+'   ·   Walk outside for the street'
+    if(p.inside)return '1   '+p.inside.left+'    /    2   '+p.inside.right+'    ·    E at a counter'
+    if(p.mode==='foot'&&!p.deck){
+      const door=this.nearestDoor(p)
+      if(door)return door.place.name+'   ·   Walk in'
+    }
     if(p.vehicle?.kind==='tractor'&&p.field&&[1,7].includes(p.field.type))return 'Harvest   ·   '+(this.record.harvest%8)+' / 8 strips   ·   Drive under 37 km/h'
     return ''
   }

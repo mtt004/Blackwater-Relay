@@ -162,6 +162,9 @@ export function windmills(scene,w,material){
   const geo=m.finish(),objects=[]
   for(const q of w.farms.filter(b=>b.form==='mill')){
     const mesh=new T.Mesh(geo,material)
+    // The museum mill has a public path under the sails. The tips pass
+    // above the canopy at every angle, with the hub still on its axle.
+    if(q.name==='Alder Mill')mesh.scale.set(.75,.75,1)
     mesh.position.set(q.x+7.44*q.s,q.base+14.5,q.z+7.44*q.c)
     mesh.castShadow=mesh.receiveShadow=true
     scene.add(reflectable(mesh));objects.push({mesh,q})

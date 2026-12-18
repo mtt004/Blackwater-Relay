@@ -32,7 +32,7 @@ function itineraries(w){
       if(path.length)path.pop()
       path.push(...pts)
     }
-    const circuit=nodes[0]===nodes.at(-1)
+    const circuit=nodes[0]===nodes[nodes.length-1]
     if(circuit)path.push(...path.slice(1,9))
     const gates=[]
     let length=0,last=0
@@ -97,7 +97,19 @@ export class Roam{
     this.storage=storage;this.unsaved=!storage
     this.routes=itineraries(game.world)
     this.record={best:{},places:[],drift:0,close:0}
-    try{Object.assign(this.record,JSON.parse(storage?.getItem('lucente-roam-v2')))}catch{}
+    try{
+      const saved=JSON.parse(storage?.getItem('lucente-roam-v2')||'null')
+      if(saved&&typeof saved==='object'&&!Array.isArray(saved)){
+        if(Array.isArray(saved.places))this.record.places=saved.places.filter(name=>game.world.places.some(p=>p.name===name))
+        for(const key of ['drift','close'])if(Number.isFinite(saved[key])&&saved[key]>=0)this.record[key]=saved[key]
+        if(saved.island&&typeof saved.island==='object')this.record.island=saved.island
+        for(const r of this.routes){
+          const entry=saved.best?.[r.name]
+          if(entry&&Number.isFinite(entry.time)&&entry.time>0&&Array.isArray(entry.samples)&&
+            entry.samples.every(a=>Array.isArray(a)&&a.length===3&&a.every(Number.isFinite)))this.record.best[r.name]=entry
+        }
+      }
+    }catch{this.unsaved=true}
     game.life?.load(this)
     this.cancel()
   }
@@ -138,7 +150,7 @@ export class Roam{
     const car=sim.starter
     // Keep both axles beyond the marked crossing, including skew junctions
     // where the distance from the node to the zebra can exceed 15 m.
-    const start=route.path[0],road=world.roads.find(r=>r.points[0]===start||r.points.at(-1)===start)
+    const start=route.path[0],road=world.roads.find(r=>r.points[0]===start||r.points[r.points.length-1]===start)
     const beyond=road&&!road.rural?Math.max(16,road.crossings[road.points[0]===start?0:1]+7.2):15
     const first=route.path.findIndex(v=>dist(v,start)>beyond)
     let spot
@@ -179,7 +191,7 @@ export class Roam{
       if(this.pin){
         const reach=this.pinKind==='venue'?3.95:this.pinKind==='dive'?5:this.pinKind==='tractor'?4.3:14
         if(!p.inside&&dist(p,this.pin)<reach){
-          const notice=this.pinKind==='venue'?'Entrance   ·   E to step inside':this.pinKind==='dive'?'Dive marker   ·   X to dive':'Destination reached'
+          const notice=this.pinKind==='venue'?'Entrance   ·   Walk straight in':this.pinKind==='dive'?'Dive marker   ·   X to dive':'Destination reached'
           this.cancel();g.toast(notice)
         }
         else this.navigate()

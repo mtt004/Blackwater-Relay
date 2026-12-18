@@ -129,8 +129,8 @@ export class Harbour{
     for(const a of this.vessels){
       // Only visible ships and vessels under the player's control require
       // every wave sample. Offshore schedules still run independently.
-      if(a!==q&&!a.manual&&abs(a.x-p.x)+abs(a.z-p.z)>977)continue
-      displacement(a,sim.time,dt,sim.wetness||0)
+      if(a!==q&&!a.manual&&abs(a.x-p.x)+abs(a.z-p.z)>(sim.economy?417:977))continue
+      displacement(a,sim.time,dt,sim.wetness||0,sim.water)
     }
     if(q){
       const point=worldPoint(q,local.u,local.v)

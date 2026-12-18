@@ -1,20 +1,35 @@
 import {liftSite} from './harbour.js'
 export class Sound{
   start(){
-    if(this.ctx){this.ctx.resume();return}
-    const ctx=this.ctx=new AudioContext()
+    if(this.disabled)return
+    try{
+      if(!this.ctx)this.setup()
+      if(this.ctx?.state==='suspended')this.ctx.resume().catch(e=>this.silent(e))
+    }catch(e){this.silent(e)}
+  }
+  silent(e){
+    this.disabled=true
+    const ctx=this.ctx
+    this.ctx=null
+    try{ctx?.close().catch(()=>{})}catch{}
+    console.warn('Playing without sound.',e.message)
+  }
+  setup(){
+    const Audio=globalThis.AudioContext||globalThis.webkitAudioContext
+    if(typeof Audio!=='function'){this.disabled=true;return}
+    const ctx=this.ctx=new Audio()
     this.master=ctx.createGain();this.master.gain.value=0;this.master.connect(ctx.destination)
     const source=(type,freq)=>{
       const o=ctx.createOscillator(),g=ctx.createGain()
       o.type=type;o.frequency.value=freq;g.gain.value=0;o.connect(g).connect(this.master);o.start()
       return {pitch:o.frequency,level:g.gain}
     }
+    const b=ctx.createBuffer(1,ctx.sampleRate*2,ctx.sampleRate),samples=b.getChannelData(0)
+    for(let i=0;i<samples.length;i++)samples[i]=Math.random()*2-1
     const noise=(freq)=>{
-      const b=ctx.createBuffer(1,ctx.sampleRate*3,ctx.sampleRate),samples=b.getChannelData(0)
-      for(let i=0;i<samples.length;i++)samples[i]=Math.random()*2-1
       const s=ctx.createBufferSource(),f=ctx.createBiquadFilter(),g=ctx.createGain()
       s.loop=true;s.buffer=b;f.frequency.value=freq;g.gain.value=0
-      s.connect(f).connect(g).connect(this.master);s.start()
+      s.connect(f).connect(g).connect(this.master);s.start(0,Math.random()*1.9)
       return {pitch:f.frequency,level:g.gain}
     }
     this.shipHorn=source('triangle',119);this.shipHorn2=source('sine',176.5)

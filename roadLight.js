@@ -79,7 +79,7 @@ export function roadLight(){
   }
   return (renderer,game,p,q)=>{
     const dusk=1-T.MathUtils.smoothstep(game.daylight,.14,.57),wet=game.wetness
-    const size=q.mirror?512:320,snap=span/size
+    const size=q.economy?160:q.mirror?512:320,snap=span/size
     field.set(Math.round(p.x/snap)*snap,Math.round(p.z/snap)*snap,0)
     patches.count=0
     for(const a of game.sim.cars){

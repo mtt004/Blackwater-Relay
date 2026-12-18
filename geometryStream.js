@@ -31,13 +31,31 @@ export class GeometryStream{
     this.ready=new Map()
     this.bytes=this.hits=this.produced=this.evicted=this.errors=0
   }
+  budget(economy){
+    this.economy=economy
+    this.limit=(economy?12:48)*1024*1024
+    if(economy){
+      this.trim()
+      while(this.bytes>this.limit&&this.ready.size){
+        const [key,entry]=this.ready.entries().next().value
+        this.ready.delete(key)
+        this.bytes-=entry.bytes
+        this.evicted++
+      }
+    }
+  }
   start(){
     if(this.worker||typeof __WORKER__==='undefined'||typeof Worker==='undefined')return
     let url
     try{
       url=URL.createObjectURL(new Blob([__WORKER__],{type:'text/javascript'}))
       this.worker=new Worker(url,{name:'Lucente scenery'})
-      this.worker.onerror=event=>this.stop(event.message)
+      this.worker.onerror=event=>{
+        // Local generation takes over. A cancelled worker error must not
+        // also reach the window's fatal launch handler.
+        event.preventDefault?.()
+        this.stop(event.message||'The browser did not allow the scenery worker.')
+      }
       this.worker.onmessageerror=()=>this.stop('Unreadable geometry')
       this.worker.onmessage=({data})=>{
         if(data.error){this.stop(data.error);return}
@@ -60,13 +78,13 @@ export class GeometryStream{
     this.busy.clear()
   }
   request(key,job,rank){
-    if(!this.worker||this.busy.has(key)||this.ready.has(key))return
+    if(!this.worker||this.economy&&rank>=1000||this.busy.has(key)||this.ready.has(key))return
     const previous=this.pending.get(key)
     if(!previous||previous.rank>rank)this.pending.set(key,{key,job,rank})
     this.pump()
   }
   pump(){
-    if(!this.worker||this.busy.size>=2||!this.pending.size)return
+    if(!this.worker||this.busy.size>=(this.economy?1:2)||!this.pending.size)return
     // Two outstanding jobs keep the thread occupied while letting a new
     // destination jump ahead of speculative requests.
     let next

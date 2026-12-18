@@ -188,7 +188,7 @@ function archive(m,q,d,root,spin){
       for(const s of sides)for(const k of sides)m.box(u+.779*k,1.087,v+s*.572,.041,1.473,.042,brass,3)
       m.box(u,2.554,v,1.641,.101,1.246,walnut,1,true)
       m.box(u,2.521,v,1.446,.043,.917,warm,6,true)
-      if(d.restored.includes(i))artefact(m,i,u,1.103,v)
+      if(d.unveiled.includes(i))artefact(m,i,u,1.103,v)
       else m.drum(u,1.108,v,.499,.043,.488,0x473636,16)
       sign(root,site.relic,u,.576,v+.625,1.429,.463,0,navy,site.name)
     }

@@ -1,3 +1,4 @@
+import {baked} from './assets.js'
 import * as T from 'three'
 import {Masonry} from './districtMesh.js'
 import {random} from './world.js'
@@ -21,7 +22,9 @@ const styles=[
   [0x603721,0xa29579,0xd5b980,2],[0x163644,0x786a55,0xccc3a1,5]
 ]
 let book
-function textureBook(){
+export function textureBook(){
+  if(book)return book
+  book=baked('insideTiles',false,3)
   if(book)return book
   const n=512,c=document.createElement('canvas')
   c.width=n*3;c.height=n*2
@@ -256,18 +259,15 @@ export function pot(m,x,y,z,scale=1){
   }
 }
 function doorway(m,room,signage){
-  const z=room.depth*.5-.138,trim=styles[room.id][0]
-  m.box(0,0,z,2.94,3.36,.25,trim,1)
+  const z=room.edge-.143,trim=styles[room.id][0],gate=room.half
   for(const k of sides){
-    m.box(1.475*k,.01,z-.03,.176,3.41,.39,brass,3)
-    m.box(.677*k,.021,z-.186,1.284,2.746,.15,walnut,1)
-    for(const h of [.182,1.167]){
-      m.box(.677*k,h,z-.27,1.131,h>.9?1.429:.833,.052,brass,3)
-      m.box(.677*k,h+.041,z-.294,1.059,h>.9?1.348:.754,.041,h>.9?teal:oak,1)
-    }
-    m.beam([.157*k,.966,z-.412],[.157*k,1.406,z-.412],.047,brass,3,8,true)
+    m.box((gate+.082)*k,0,z,.164,3.33,.43,trim,1)
+    m.box((gate+.074)*k,.01,z-.184,.12,3.31,.094,brass,3)
+    m.box((gate+.094)*k,0,z,.237,.51,.53,brass,3)
+    m.box((gate+.094)*k,2.92,z,.248,.207,.53,brass,3)
   }
-  sign(signage,room.lift?'Street lift':'Exit',0,3.047,z-.182,2.19,.439,PI,trim)
+  m.box(0,room.lintel,z,2*gate+.5,.45,.44,trim,1)
+  sign(signage,room.lift?'Street lift':'Exit',0,3.313,z-.23,2.28,.425,PI,trim)
 }
 export function interiorShell(m,q,signage){
   const x=q.width*.5,z=q.depth*.5,h=q.head
@@ -280,7 +280,8 @@ export function interiorShell(m,q,signage){
     m.box(0,.005,k*(z-t),2*(x-t),.012,.043,brass,3)
   }
   m.box(0,h,0,2*x+.57,.423,2*z+.57,timber?0xc3a078:plaster,timber?1:0,true)
-  m.box(0,-.083,z,2*x,h+.1,.268,wall,0,true)
+  for(const k of sides)m.box(k*(x+q.half)*.5,-.083,z,x-q.half,h+.1,.268,wall,0,true)
+  m.box(0,q.lintel,z,2*q.half,h-q.lintel+.017,.268,wall,0,true)
   const ledge=q.lift?.64:classical?1.615:1.08
   const openHeight=max(1.4,h-ledge-(classical?2.23:1.21))
   // Four walls are built from sills, lintels, jambs and open window bays.
@@ -320,7 +321,8 @@ export function interiorShell(m,q,signage){
   }
   for(const k of sides){
     m.box(k*(x-.188),.041,0,.126,.24,z*2,trim,1)
-    m.box(0,.046,k*(z-.188),x*2,.24,.126,trim,1)
+    if(k<0)m.box(0,.046,-z+.188,x*2,.24,.126,trim,1)
+    else for(const s of sides)m.box(s*(x+q.half)*.5,.046,z-.188,x-q.half,.24,.126,trim,1)
     if(x>5)pot(m,k*(x-.93),0,z-.98,1.1)
     if(x>6)pot(m,k*(x-.894),0,-z+.886,.94)
     for(let i=-1;i<=1;i++)fixture(m,k*x*.542,z*.61*i,min(h-.628,classical?5.25:4.18),h)

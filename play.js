@@ -1,5 +1,6 @@
+import {DisplacedWater} from './displacedWater.js'
 import {IslandLife} from './islandLife.js'
-import {roomClear} from './venues.js'
+import {passage,floorHeight,streetHeight} from './venues.js'
 import {discoveryAtSea} from './diveSites.js'
 import {goOverboard,swimStep,swimmingAction,waterOpen,waterRecovery,walkWater} from './swim.js'
 import {boatStep,floodContact,waterDrag} from './ocean.js'
@@ -20,10 +21,11 @@ const idle=()=>({dynamics:null,autoHold:false,steer:0,slip:0,spin:0,lean:0,dive:
   accelerator:0,brake:0,lock:0,shift:0,impact:null,hit:0})
 
 export class Game{
-  constructor(world){
+  constructor(world,preset=1,density=1){
     this.world=world
-    this.sim=new Simulation(world)
-    this.density=1
+    this.preset=preset
+    this.density=density
+    this.sim=new Simulation(world,density,preset===0)
     this.wetness=0
     this.keys=new Set()
     this.p={kind:'player',seed:1}
@@ -31,11 +33,16 @@ export class Game{
     this.life=new IslandLife(this)
   }
   newSession(){
-    if(this.boats)Object.assign(this.sim,new Simulation(this.world))
-    this.adrift=new Set()
+    if(this.boats){
+      this.p.vehicle=this.p.deck=null
+      this.p.mode='foot'
+      Object.assign(this.sim,new Simulation(this.world,this.density,this.preset===0))
+    }
+    this.adrift=this.sim.adrift
+    this.sim.water=new DisplacedWater(this.world)
     if(this.life)this.sim.starter.tyres=this.life.record.fitted
     this.boats=this.world.docks.map(({x,z},i)=>({
-      kind:'boat',seed:i+3,x:x+5.6,z:z+20,yaw:0,speed:0,steer:0,occupied:false
+      kind:'boat',afloat:true,mass:936,seed:i+3,x:x+5.6,z:z+20,yaw:0,speed:0,steer:0,occupied:false
     }))
     this.sim.harbour.boats=this.boats
     this.reset(this.world.spawn)
@@ -45,8 +52,8 @@ export class Game{
     const travel=dist(p,point)>190
     if(p.vehicle)this.release()
     if(p.mode==='ship')leaveHelm(p.deck,this.sim.harbour,this.world)
-    this.shipView=0;this.firstPerson=false;this.splash=null
-    p.inside=p.scope=p.ride=null
+    this.shipView=0;this.firstPerson=false
+    p.inside=p.scope=p.ride=p.elevator=null;p.lobby=false
     Object.assign(p,point,idle(),{wading:0,swim:null,deck:null,upper:false,cabin:false,mode:'foot',vehicle:null,speed:0,limit:30,offroad:false})
     this.approach=null
     this.vx=this.vz=this.lookTimer=this.crash=this.shake=this.jump=this.vy=0
@@ -56,20 +63,21 @@ export class Game{
     this.sim.resetPolice()
     this.keys.clear()
     p.y=this.ground(p)
-    if(travel)this.sim.arrive(p,this.density)
+    if(travel){
+      this.sim.water=new DisplacedWater(this.world)
+      this.sim.arrive(p,this.density)
+    }
   }
   ground(p){
     if(p.ride||p.swim)return p.y
-    if(p.inside)return p.inside.y
+    if(p.inside)return floorHeight(p)
     if(p.deck)return deckY(p.deck,p,p.upper)
     if(p.vehicle?.hydro)return p.vehicle.hydro.y
-    if(p.mode==='boat'||p.kind==='boat')return .039+.089*sin(this.sim.time*1.91+p.x*.31+p.z*.18)
+    if(p.mode==='boat'||p.kind==='boat')return this.sim.water.balance(p.vehicle||p).y+this.sim.water.height(p.x,p.z)
     const w=this.world
     const dock=dockAt(p.x,p.z)
     if(dock&&p.mode==='foot')return landingY(dock,p.x)
-    const n=w.nearest(p.x,p.z)
-    const curb=n.road&&!n.road.rural?clamp((n.dist-n.road.width/2+.02)*8,0,1)*clamp((n.road.width/2+5.5-n.dist)/2,0,1):0
-    return w.height(p.x,p.z)+.03+curb*.135
+    return streetHeight(w,p.x,p.z)
   }
   toast(msg,t=2.8){this.message=msg;this.until=this.sim.time+t}
   tractorYard(){
@@ -174,8 +182,12 @@ export class Game{
     if(p.wading)v*=1-p.wading*.58
     this.vx=towards(this.vx,sin(yaw)*v,dt*16)
     this.vz=towards(this.vz,cos(yaw)*v,dt*16)
+    const door=!p.deck&&(p.inside||this.life.nearestDoor(p))
     const open=(x,z)=>{
-      if(p.inside)return roomClear(p.inside,x,z)
+      if(door){
+        const clear=passage(door,x,z,p)
+        if(clear!==undefined)return clear
+      }
       if(p.deck){
         if(p.cabin){
           const {u,v}=localPoint(p.deck,{x,z})
@@ -201,9 +213,10 @@ export class Game{
     else this.vx=0
     if(open(p.x,z))p.z=z
     else this.vz=0
+    if(door)this.life.cross(door)
     p.speed=hypot(this.vx,this.vz)
     if(v)p.yaw+=clamp(turn(yaw,p.yaw),-dt*10,dt*10)
-    if(k.has('Space')&&this.jump===0){this.vy=4.05;k.delete('Space')}
+    if(k.has('Space')&&this.jump===0&&!p.elevator){this.vy=4.05;k.delete('Space')}
     this.vy-=11*dt
     this.jump=max(0,this.jump+this.vy*dt)
     walkWater(this)
@@ -221,7 +234,7 @@ export class Game{
       const lateral=(p.z-point.z)*sin(point.yaw)-(p.x-point.x)*cos(point.yaw)
       const distance=alignment>0?road.length-point.d:point.d
       const node=alignment>0?road.b:road.a
-      const inbound=alignment>0?road.points.at(-1).yaw:road.points[0].yaw+PI
+      const inbound=alignment>0?road.points[road.points.length-1].yaw:road.points[0].yaw+PI
       p.wrongWay=abs(alignment)>.8&&lateral*alignment<-.9&&distance>12&&road.length-distance>12
       const line=road.crossings?stopLine(road,alignment>0?-1:1):0
       if(this.approach===road&&this.stopDistance>line&&distance<=line&&distance>line-1.3&&
@@ -231,10 +244,10 @@ export class Game{
     }else this.approach=null
     const hand=k.has('Space'),sp=abs(p.speed)
     p.hit=p.vehicle.hit=max(0,p.hit-dt*2.6)
-    if(boat)boatStep(p,this.sim.time,dt,throttle,right,hand,this.wetness)
+    if(boat)boatStep(p,this.sim.time,dt,throttle,right,hand,this.wetness,this.sim.water)
     else{
       const s=sin(p.yaw),c=cos(p.yaw)
-      const hydro=floodContact(w,p.vehicle,dt,this.sim.time,this.wetness)
+      const hydro=floodContact(w,p.vehicle,dt,this.sim.time,this.wetness,this.sim.water)
       const slope=(w.height(p.x+s,p.z+c)-w.height(p.x-s,p.z-c))*.5
       tires(p,dt,throttle,right,hand,slope,clamp(this.wetness,0,1),w,n)
       waterDrag(p,hydro,dt)
@@ -265,16 +278,23 @@ export class Game{
     const right=Number(k.has('KeyD')||p.mode!=='foot'&&k.has('ArrowRight'))-Number(k.has('KeyA')||p.mode!=='foot'&&k.has('ArrowLeft'))
     if(k.has('KeyQ'))this.look(-dt*1.9,0)
     if(k.has('KeyR'))this.look(dt*1.9,0)
-    if(p.ride||p.scope){p.speed=0;this.vx=this.vz=0}
+    if(p.ride||p.scope||p.elevator){p.speed=0;this.vx=this.vz=0}
     else if(p.mode==='foot')this.walk(dt,forward,right)
     else if(p.swim)swimStep(this,dt,forward,right)
     else if(p.mode==='ship')shipControls(this,dt,forward,right)
-    else this.drive(dt,forward,right)
+    else if(dt>1/50){
+      // Tyre patches and impacts still resolve at 60 Hz on the light preset.
+      for(let i=0;i<2;i++){
+        this.drive(dt*.5,forward,right)
+        Object.assign(p.vehicle,{x:p.x,z:p.z,yaw:p.yaw,speed:p.speed})
+      }
+    }else this.drive(dt,forward,right)
     if(p.vehicle)Object.assign(p.vehicle,{x:p.x,z:p.z,yaw:p.yaw,speed:p.speed,steer:p.steer,braking:p.braking,lean:p.lean})
     waterRecovery(this,dt)
     const heading=p.deck?.yaw
     this.sim.wetness=this.wetness
     this.sim.step(dt,p,this.density)
+    this.sim.water.step(this,dt)
     this.life.step(dt)
     if(p.deck){
       const da=turn(p.deck.yaw,heading),c=cos(da),s=sin(da),x=this.vx

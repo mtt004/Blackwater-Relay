@@ -33,7 +33,7 @@ export function expand(nodes,roads){
       for(let i=j?1:0;i<=count;i++){
         const t=i/count,u=1-t
         const f=k=>B[k]*u*u*(1+2*t)+C[k]*t*t*(1+2*u)+t*u*(m*u*(C[k]-A[k])-n*t*(D[k]-B[k]))
-        const x=f('x'),z=f('z'),p=points.at(-1)
+        const x=f('x'),z=f('z'),p=points[points.length-1]
         if(p)length+=Math.hypot(x-p.x,z-p.z)
         points.push({x,z,d:length})
       }

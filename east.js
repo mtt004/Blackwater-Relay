@@ -145,7 +145,7 @@ export function connectEast(nodes,roads,ids,link){
   function join(type,a,b,...controls){
     const [style,limit,width]=styles[type]
     link(a,b,style,controls,limit,width)
-    const road=roads.at(-1)
+    const road=roads[roads.length-1]
     road.zone=type
     if(type==='bridge')road.bridge=bridges.find(v=>v.z===road.points[0].z)
   }

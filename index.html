@@ -252,7 +252,7 @@ select{background:#143946;border:1px solid #ffffff66;color:var(--paper);padding:
 <div class="control">Zoom <span>Mouse wheel</span></div>
 <div class="control">Map / menu <span><kbd>M</kbd><kbd>Esc</kbd></span></div>
 <div class="control">Island journal <kbd>J</kbd></div>
-<div class="control">Enter / trade / take photo <kbd>E</kbd></div>
+<div class="control">Vehicle / trade / photo <kbd>E</kbd></div>
 <div class="control">Leave viewpoint / jump overboard <kbd>X</kbd></div>
 <div class="control">Swim faster <kbd>Shift</kbd></div>
 <div class="control">End run or clear pin <kbd>T</kbd></div>
@@ -304,10 +304,15 @@ window.showIssue=function(title,help,error){
 }
 function launchError(e){
   if(window.launchStopped)return
-  const message=String(e.message||e.reason||'')
+  const error=e.error||e.reason
+  const label=document.getElementById('loading').hidden?'During play':document.getElementById('progress').textContent
+  const detail=String((error&&error.message)||e.message||e.reason||'Unknown error')
+  const file=String(e.filename||'').split('/').pop()
+  const message=label+' · '+detail+(file?' · '+file+' '+e.lineno+':'+e.colno:'')
   if(/webgl|graphics context/i.test(message)){
     showIssue('3D graphics unavailable','Porto Lucente needs WebGL 2. Enable hardware acceleration in Chrome or Edge, restart the browser and try again. If this persists, update your graphics driver or try another device.',message)
-  }else showIssue('The game stopped','Reopen the complete Porto Lucente.html file in Chrome or Edge. If the problem repeats, check the technical details below.',message)
+  }else showIssue('The game stopped','Try the full Porto Lucente.html file in Chrome or Edge. If this happens again, share the technical details below.',message)
+  document.getElementById('errorDetails').open=true
 }
 window.addEventListener('error',launchError)
 window.addEventListener('unhandledrejection',launchError)
@@ -321,6 +326,16 @@ else {
   const version=Date.now().toString(36)
   const imports={three:'./node_modules/three/build/three.module.js','three/addons/':'./node_modules/three/examples/jsm/'}
   const modules=`
+    waterBodies
+    fluidContact
+    wetGeometry
+    waterImpacts
+    capillary
+    surfaceView
+    displacedWater
+    surfaceGrid
+    portico
+    openings
     disturbance
     journal
     relief
@@ -350,7 +365,7 @@ else {
   map.type='importmap'
   map.textContent=JSON.stringify({imports})
   document.head.append(map)
-  import('./main.js')
+  import('./main.js').catch(reason=>launchError({reason}))
 }
 </script>
 <!-- end source -->

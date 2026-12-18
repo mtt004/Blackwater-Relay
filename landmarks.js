@@ -1,3 +1,4 @@
+import {carve} from './openings.js'
 import {reflectable} from './reflection.js'
 import {Part} from './scenicPart.js'
 import {harbourMaterial} from './harbourAtlas.js'
@@ -39,7 +40,7 @@ function stairs(b,x,y,z,w,count,step=.32){
 }
 
 function wheel({base,glow,mesh,glowing,add,material,deck:y}){
-  const axis=24+y
+  const axis=26.5+y
   for(const side of sides){
     for(const x of [-10,10]){
       base.box(chalk,x,y+.65,side*4.8,2.4,1.3,2.1)
@@ -153,6 +154,7 @@ function mill({base,glow,deck:y,mesh}){
   }
   base.tube(coal,0,y+12.4,2.95,.5,.5,2.1,12,PI/2)
   const rotor=mesh(sails)
+  rotor.scale.set(.89,.89,1)
   rotor.position.set(0,y+12.4,3.67)
   return t=>{rotor.rotation.z=t*.57+.17*sin(.28*t)}
 }
@@ -440,10 +442,11 @@ const models={wheel,dome,mill,fort,grandstand,abbey,market}
 export function landmarks(scene,w){
   const material=harbourMaterial()
   const illuminated=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide})
-  const objects=[]
-  for(const place of w.places){
+  const objects=new Map()
+  const places=w.places.filter(place=>models[place.type])
+  function build(place){
     const {x,z,yaw,type,width,depth}=place
-    if(!models[type])continue
+    const door=w.entrances?.find(a=>a.place===place)
     const group=new T.Group()
     group.name=place.name
     group.position.set(x,w.height(x,z),z)
@@ -451,7 +454,8 @@ export function landmarks(scene,w){
     scene.add(group)
     const add=m=>group.add(m)
     function mesh(part,mat=material){
-      const node=new T.Mesh(part.surface(),mat)
+      const surface=part.surface()
+      const node=new T.Mesh(part===base||part===glow?carve(surface,door,group.position.y):surface,mat)
       node.castShadow=node.receiveShadow=mat===material
       add(reflectable(node))
       return node
@@ -469,14 +473,35 @@ export function landmarks(scene,w){
     mesh(base)
     glowing(glow)
     lettering(group,place,deck)
-    objects.push({group,animate})
+    const item={group,animate}
+    objects.set(place,item)
+    return item
   }
   return (p,q,time,game)=>{
     material.userData.dusk.value=1-T.MathUtils.smoothstep(game.daylight,.14,.57)
     illuminated.color.setScalar(.89+1.47*(1-(game?.daylight??1)))
-    for(const {group,animate} of objects){
-      group.visible=(!p.inside||p.ride||p.inside.place.name!==group.name)&&(p.x-group.position.x)**2+(p.z-group.position.z)**2<(q.range+38)**2
-      if(group.visible&&animate)animate(time,p.ride)
+    for(const place of places){
+      let item=objects.get(place)
+      const distance=(p.x-place.x)**2+(p.z-place.z)**2
+      if(distance>(q.range+38)**2){
+        if(!item)continue
+        item.group.visible=false
+        if(distance>(q.range+153)**2){
+          scene.remove(item.group)
+          item.group.traverse(obj=>{
+            obj.geometry?.dispose()
+            if(obj.isInstancedMesh)obj.dispose()
+            if(obj.material?.map?.isCanvasTexture&&obj.material!==material&&obj.material!==illuminated){
+              obj.material.map.dispose();obj.material.dispose()
+            }
+          })
+          objects.delete(place)
+        }
+        continue
+      }
+      if(!item)item=build(place)
+      item.group.visible=true
+      item.animate?.(time,p.ride)
     }
   }
 }

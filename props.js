@@ -1,3 +1,4 @@
+import {waveHeight} from './ocean.js'
 import {reflectable} from './reflection.js'
 import * as T from 'three'
 import {addFields} from './farmstead.js'
@@ -247,13 +248,30 @@ export function streetLife(scene,w,sim){
   const cropRows=crops(scene,plants,w)
   const mat=new T.MeshLambertMaterial({map:plants.map,vertexColors:true,side:T.DoubleSide})
   const dummy=new T.Object3D()
-  const obstacles=new Map()
+  const obstacles=new Map(),approaches=new Map()
+  // Keep the full width of each stair flight plus the pavement in front
+  // clear before either a prop mesh or its obstacle/seat is registered.
+  for(const a of w.entrances||[]){
+    const {x,z}=a.entry
+    for(let i=Math.floor((x-10)/48);i<=Math.floor((x+10)/48);i++)
+      for(let j=Math.floor((z-10)/48);j<=Math.floor((z+10)/48);j++){
+        const key=i*1000+j
+        if(!approaches.has(key))approaches.set(key,[])
+        approaches.get(key).push(a)
+      }
+  }
   function slope(object,x,z,yaw){
     const s=sin(yaw),c=cos(yaw)
     object.rotation.set(-Math.atan((w.height(x+s,z+c)-w.height(x-s,z-c))*.5),yaw,
       Math.atan((w.height(x+c,z-s)-w.height(x-c,z+s))*.5),'YXZ')
   }
   function place(type,x,z,yaw=0,scale=1,y=height(x,z)){
+    const doors=approaches.get(Math.floor(x/48)*1000+Math.floor(z/48))
+    if(doors&&type!=='signal')for(const a of doors){
+      const dx=x-a.x,dz=z-a.z,u=dx*a.c-dz*a.s,v=dx*a.s+dz*a.c
+      const r=(type==='bench'||type==='shade'?1.62:.82)*scale
+      if(Math.abs(u)<a.half+.38+r&&v>a.front-1.9-r&&v<a.outer+5+r)return
+    }
     if(type==='lamp')w.lamps.push({x,y,z,yaw,scale})
     if(parasol(type)){
       y=floorAt(w,x,z).y
@@ -323,7 +341,11 @@ export function streetLife(scene,w,sim){
           // Keep the initial view of the car clear of the back of the sign.
           if(next){
             const [u,v]=at(next,h+.55)
-            if(Math.hypot(u-w.spawn.x,v-w.spawn.z)<6)next=points.findLast(pt=>pt.d<p.d-3)
+            if(Math.hypot(u-w.spawn.x,v-w.spawn.z)<6){
+              let j=points.length-1
+              while(j>=0&&points[j].d>=p.d-3)j--
+              next=points[j]
+            }
           }
           if(next){
             const [u,v]=at(next,h+.55)
@@ -566,6 +588,7 @@ export function streetLife(scene,w,sim){
   lamps.frustumCulled=false;scene.add(reflectable(lamps))
   bulbs.frustumCulled=false;scene.add(reflectable(bulbs))
   const ships=new T.InstancedMesh(model('sloop'),mat,w.moorings.length)
+  ships.userData.waterInstances=[]
   ships.frustumCulled=false;ships.castShadow=ships.receiveShadow=true
   const wing=new T.BufferGeometry()
   wing.setAttribute('position',new T.Float32BufferAttribute([
@@ -577,16 +600,29 @@ export function streetLife(scene,w,sim){
   scene.add(reflectable(ships,false),gulls)
   const green=new T.Color(0x23ff7c),red=new T.Color(0xff3012),yellow=new T.Color(0xffaf16)
   const frustum=new T.Frustum(),view=new T.Matrix4(),sphere=new T.Sphere()
-  return (p,camera,range,daylight)=>{
+  let lastX=Infinity,lastZ=Infinity,lastRange,staticAt=-1,built=false
+  const lastView=new T.Quaternion()
+  return (p,camera,range,daylight,economy=false,frame=0)=>{
+    // Static instance buffers persist across frames. Camera changes and
+    // movement invalidate the cull immediately. Wind still animates on GPU.
+    const stable=economy&&lastRange===range&&Math.abs(lastView.dot(camera.quaternion))>.99941&&
+      (lastX-p.x)**2+(lastZ-p.z)**2<1.47**2
+    plants.clock.value=sim.time
+    if(stable&&built&&frame%2===1)return
     coast(p,range,sim.time)
     frustum.setFromProjectionMatrix(view.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
     const t=sim.time
     let visible=0
     for(const a of w.moorings){
       if((a.x-p.x)**2+(a.z-p.z)**2>range*range)continue
-      dummy.position.set(a.x,.06*sin(t*1.6+a.x),a.z)
-      dummy.rotation.set(.022*sin(t+a.z),a.yaw,.045*sin(t*1.73+a.x),'YXZ')
+      const s=sin(a.yaw),c=cos(a.yaw)
+      const wave=(x,z)=>waveHeight(a.x+x,a.z+z,t,sim.wetness,sim.water)
+      const bow=wave(s*2.4,c*2.4),stern=wave(-s*2.4,-c*2.4)
+      const port=wave(-c,s),starboard=wave(c,-s)
+      dummy.position.set(a.x,(bow+stern+port+starboard)*.208,a.z)
+      dummy.rotation.set((stern-bow)*.17,a.yaw,(starboard-port)*.4,'YXZ')
       dummy.updateMatrix()
+      ships.userData.waterInstances[visible]=a
       ships.setMatrixAt(visible++,dummy.matrix)
     }
     ships.count=visible;ships.instanceMatrix.needsUpdate=true
@@ -605,9 +641,11 @@ export function streetLife(scene,w,sim){
     }
     gulls.count=wings;gulls.instanceMatrix.needsUpdate=true
     dummy.rotation.set(0,0,0)
-    lamps.count=0
+    const previousLight=lamps.material.opacity
     lamps.material.opacity=1-T.MathUtils.smoothstep(daylight,.14,.57)
-    plants.clock.value=t
+    if(!stable||Math.abs(previousLight-lamps.material.opacity)>.02||t-staticAt>.44||staticAt>t){
+    built=true;staticAt=t;lastX=p.x;lastZ=p.z;lastView.copy(camera.quaternion);lastRange=range
+    lamps.count=0
     cropRows(p,range)
     shade.count=grille.count=0
     const detail=Math.min(range*.27,112)
@@ -664,6 +702,7 @@ export function streetLife(scene,w,sim){
     dummy.rotation.set(0,0,0)
     lamps.visible=!!lamps.count
     if(lamps.count)lamps.instanceMatrix.needsUpdate=true
+    }
     let n=0
     for(const a of signals){
       if((p.x-a.x)**2+(p.z-a.z)**2>160**2)continue

@@ -22,12 +22,11 @@ export function waterEntry(g,x,z,splash=false){
   const p=g.p
   if(p.vehicle)g.release()
   g.jump=g.vy=0
-  const surface=waveHeight(x,z,g.sim.time,g.wetness)
+  const surface=waveHeight(x,z,g.sim.time,g.wetness,g.sim.water)
   const dive={breath:1,effort:1,head:surface+(splash?.28:.125),surface,
     vertical:splash?-2.24:0,stroke:0,depth:0,submerged:false,flow:{},pitch:0}
   Object.assign(p,{x,z,vehicle:null,deck:null,cabin:false,upper:false,mode:'swim',speed:0,
     slip:0,spin:0,impact:null,swim:dive,y:dive.head-1.537})
-  g.splash={x,z,time:g.sim.time,magnitude:splash?1.3:.6}
   g.toast('Swim   ·   Shift sprint   ·   X dive   ·   Space surface   ·   E board',4.3)
 }
 export function goOverboard(g){
@@ -83,7 +82,7 @@ export function walkWater(g){
   if(p.deck||p.inside||dryDeck(w,p.x,p.z)||dockAt(p.x,p.z)){p.wading=0;return}
   const d=w.shore(p.x,p.z)
   if(d>2){p.wading=0;return}
-  const depth=waveHeight(p.x,p.z,g.sim.time,g.wetness)-seabed(p.x,p.z,d)
+  const depth=waveHeight(p.x,p.z,g.sim.time,g.wetness,g.sim.water)-seabed(p.x,p.z,d)
   if(depth>.88&&g.jump<.12){
     waterEntry(g,p.x,p.z,p.speed>3.4)
   }else p.wading=clamp(depth)
@@ -103,7 +102,7 @@ export function swimStep(g,dt,forward,right){
   a.stroke=(a.stroke+dt*(1.75+speed*1.864))%tau
   a.fins=!!fins
   a.scuba=g.life?.record.gear?.includes('air')
-  const drift=current(p.x,p.z,t,g.wetness,a.flow)
+  const drift=current(p.x,p.z,t,g.wetness,a.flow,g.sim.water,a.depth)
   const reach=speed*(1+.125*sin(2*a.stroke))
   const bob=exp(-a.depth)*(.113+.146*g.wetness)
   g.vx=reach*sin(p.yaw)+drift.x+cos(p.x*.19+t*1.8)*bob
@@ -119,7 +118,7 @@ export function swimStep(g,dt,forward,right){
   const x=p.x+g.vx*dt,z=p.z+g.vz*dt
   if(open(x,p.z))p.x=x
   if(open(p.x,z))p.z=z
-  const surface=a.surface=waveHeight(p.x,p.z,t,g.wetness)
+  const surface=a.surface=waveHeight(p.x,p.z,t,g.wetness,g.sim.water)
   const ground=swimFloor(p.x,p.z)
   if(ground>-.507&&!crossing(p.x,p.z)&&!w.pier(p.x,p.z)){
     climb(g,p.x,p.z)
@@ -152,14 +151,11 @@ export function waterRecovery(g,dt){
   const {p,sim}=g
   if(p.mode==='car'&&p.vehicle.hydro){
     const h=p.vehicle.hydro
-    if(h.wet>.082&&!h.splash&&abs(p.speed)>3.1){
-      h.splash=true;g.splash={x:p.x,z:p.z,time:sim.time,magnitude:min(2.6,abs(p.speed)*.15)}
-    }
     if(h.stalled&&(h.flood>.41||h.y< -1.24))goOverboard(g)
   }
   for(const a of g.adrift){
     if(a.taken){g.adrift.delete(a);continue}
-    const h=floodContact(g.world,a,dt,sim.time,g.wetness)
+    const h=floodContact(g.world,a,dt,sim.time,g.wetness,sim.water)
     if(!h){a.speed=a.spin=a.slip=0;g.adrift.delete(a);continue}
     waterDrag(a,h,dt)
     if(h.support>.05){

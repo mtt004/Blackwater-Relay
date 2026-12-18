@@ -24,7 +24,17 @@ try{
   await page.addInitScript(preset=>localStorage.setItem('porto-lucente-v1',JSON.stringify({preset,adaptive:false})),+quality)
   const start=Date.now()
   await page.goto(pathToFileURL(file).href+'#check')
-  await page.waitForFunction(()=>window.testCity?.view.frame>3||window.launchStopped)
+  try{
+    await page.waitForFunction(()=>window.testCity?.view.frame>3||window.launchStopped)
+  }catch(error){
+    console.error('Incomplete startup',await page.evaluate(()=>({
+      busy:document.querySelector('#loading')?.innerText,
+      value:document.querySelector('#loadMeter')?.value,
+      frame:window.testCity?.view?.frame,screen:window.testCity?.screen,
+      issue:document.querySelector('#errorDetails p')?.textContent
+    })))
+    throw error
+  }
   assert.equal(await page.evaluate(()=>window.launchStopped||false),false)
   const info=await page.evaluate(()=>{
     const {view,show}=testCity
@@ -44,6 +54,7 @@ try{
       g.density=view.q.density
       tour.cancel()
       view.zoom=1
+      w.surfaceView.showFoam=true
       view.slope=0
       g.daylight=1
       g.wetness=0
@@ -69,12 +80,22 @@ try{
         for(let i=0;i<Math.round((-a.y-2.3)*28);i++)g.step(1/60)
         g.keys.clear()
         if(!p.swim?.submerged)throw Error('Dry seabed '+shot)
-      }else if(/^hall[0-9]+$/.test(shot)){
-        const door=g.life.doors[Number(shot.slice(4))-1]
+      }else if(/^(hall|lobby|arch|lift)[0-9]+$/.test(shot)){
+        const door=g.life.doors[Number(shot.match(/[0-9]+/)[0])-1]
+        const kind=shot.match(/[a-z]+/)[0]
         g.reset(door.entry)
-        g.use()
-        if(p.inside!==door)throw Error('No entrance to '+door.name)
-        g.pitch=.094
+        g.keys.add('KeyW')
+        let reached=false
+        for(let i=0;i<1200;i++){
+          g.step(1/60)
+          const v=(p.x-door.x)*door.s+(p.z-door.z)*door.c
+          if(kind==='lift'?p.elevator?.fraction>.18:kind==='arch'?v<door.front+.45:kind==='lobby'?v<door.front-1:v<door.edge-2.26){
+            reached=true;break
+          }
+        }
+        g.keys.clear()
+        if(!reached||p.inside!==door)throw Error('No entrance to '+door.name)
+        g.pitch=.094;g.firstPerson=true
       }else if(/^door[0-9]+$/.test(shot)){
         const door=g.life.doors[Number(shot.slice(4))-1]
         const pos=door.entry
@@ -345,6 +366,79 @@ try{
         case 'market':stand(876,-530,-1.96,.08);break
         case 'wheel':stand(-1228,97,-1.71,-.06);break
         case 'boat':sail();break
+        case 'geometryWake':case 'foamFree':case 'beamWave':case 'reverseWake':case 'slowWake':case 'silentWake':{
+          g.enter(g.boats[1])
+          const pose={x:60,z:445,yaw:0,speed:shot==='reverseWake'||shot==='slowWake'?0:9}
+          Object.assign(p,pose)
+          Object.assign(p.vehicle,pose)
+          g.keys.add(shot==='reverseWake'?'KeyS':'KeyW')
+          for(let i=0;i<218;i++){
+            if(i===72&&shot==='slowWake')g.keys.clear()
+            if(i===123&&shot==='silentWake'){g.keys.clear();g.keys.add('Space')}
+            g.step(1/60)
+          }
+          g.keys.clear()
+          const side=shot==='beamWave'
+          g.camYaw=side?1.36:.54;g.pitch=side?.24:.55;view.zoom=side?.84:1.14
+          w.surfaceView.showFoam=shot!=='foamFree'&&shot!=='beamWave'
+          break
+        }
+        case 'tyres':case 'sink':case 'stillWater':case 'puddleRain':{
+          if(shot==='tyres'||shot==='sink'){
+            enter()
+            Object.assign(p,{x:153,z:286.7,speed:16,yaw:0})
+            Object.assign(p.vehicle,{x:p.x,z:p.z,yaw:p.yaw,speed:p.speed})
+            g.keys.add('KeyW')
+            for(let i=0;i<(shot==='tyres'?33:270);i++)g.step(1/60)
+            g.camYaw=1.39;g.pitch=.28;view.zoom=.8
+          }else{
+            stand(53,304,0)
+            g.wetness=shot==='puddleRain'?1:0
+            g.keys.add('KeyW');g.keys.add('ShiftLeft')
+            for(let i=0;i<344;i++)g.step(1/60)
+            g.keys.clear()
+            for(let i=0;i<176;i++)g.step(1/60)
+            g.camYaw=1.42;g.pitch=.5;view.zoom=.72
+          }
+          g.keys.clear();break
+        }
+        case 'sprinter':case 'wakeHigh':case 'wash':case 'passing':case 'wade':case 'plunge':{
+          if(shot==='passing'){
+            const a=sim.harbour.ferry
+            stand(2621,-98,.83,.34)
+            a.wait=0
+            for(let i=0;i<60*13;i++)g.step(1/60)
+            g.camYaw=Math.atan2(a.x-p.x,a.z-p.z)
+            g.pitch=.28;view.zoom=1.56
+          }else if(shot==='wakeHigh'||shot==='wash'){
+            sail()
+            Object.assign(p.vehicle,{x:p.x,z:p.z,speed:p.speed,yaw:p.yaw})
+            g.keys.add('KeyW')
+            for(let i=0;i<60*5;i++){
+              if(i===138)g.keys.add('KeyD')
+              if(i===212)g.keys.delete('KeyD')
+              if(i===253&&shot==='wash'){g.keys.delete('KeyW');g.keys.add('Space')}
+              g.step(1/60)
+            }
+            g.camYaw=p.yaw+.31;g.pitch=.714;view.zoom=1.64
+          }else if(shot==='plunge'){
+            enter()
+            Object.assign(p,{x:153,z:286.7,speed:16,yaw:0})
+            Object.assign(p.vehicle,{x:p.x,z:p.z,yaw:p.yaw,speed:p.speed})
+            g.keys.add('KeyW')
+            for(let i=0;i<78;i++)g.step(1/60)
+            g.camYaw=.74;g.pitch=.49;view.zoom=.96
+          }else{
+            stand(53,304,0)
+            g.keys.add('KeyW');g.keys.add('ShiftLeft')
+            for(let i=0;i<424;i++){
+              g.step(1/60)
+              if(shot==='wade'&&p.wading>.61)break
+            }
+            g.camYaw=.72;g.pitch=.64;view.zoom=.91
+          }
+          g.keys.clear();break
+        }
         case 'stern':case 'bow':
           sail();g.camYaw=p.yaw+(shot==='stern'?.53:2.57);g.pitch=.26;view.zoom=.65;break
         case 'wake':sail();g.daylight=.45;g.pitch=.33;break

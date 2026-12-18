@@ -92,7 +92,7 @@ export function journal(game,chart,show,play,close){
         if(visited&&!sim.stars)button(actions,'Return to entrance',follow(()=>life.returnTo(a.id)))
       }
       if(sim.stars)para(info,'Finish the pursuit to visit a building or travel.')
-      else if(!visited)para(info,'Walk to the gold entrance on your map and press E. A first visit unlocks return travel.')
+      else if(!visited)para(info,'Walk through the entrance marked in gold on your map. The lift in tall buildings runs automatically. Your first visit unlocks return travel.')
     }
     detail()
     list.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest'})

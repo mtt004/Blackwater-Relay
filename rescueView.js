@@ -228,6 +228,7 @@ export function rescueService(scene,material){
       gate.rotation.set(q.pitch||0,q.yaw,q.roll||0,'YXZ')
     }
     for(const [i,hull] of hulls.entries()){
+      hull.userData.waterSolid=false
       hull.visible=dist<981&&(i===0)===near
       if(hull.visible){
         hull.position.set(q.x,q.heave,q.z)

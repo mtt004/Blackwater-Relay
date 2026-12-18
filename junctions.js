@@ -5,7 +5,7 @@ export const walkEdges=[-.04,.025,.26,3.5,5.5,5.58]
 // On the outside of a bend, the two verges can meet behind the node.
 export function roadSection({points,length},d){
   if(d<0||d>length){
-    const p=d<0?points[0]:points.at(-1),s=sin(p.yaw),c=cos(p.yaw)
+    const p=d<0?points[0]:points[points.length-1],s=sin(p.yaw),c=cos(p.yaw)
     return {x:p.x+(d-p.d)*s,z:p.z+(d-p.d)*c,d,s,c}
   }
   let i=Math.floor(d/length*(points.length-1))
@@ -49,7 +49,7 @@ export function sidewalkProfiles(roads){
     ends.set(road,{start:{},end:{}})
     for(const dir of [1,-1]){
       const id=dir>0?road.a:road.b
-      const yaw=dir>0?road.points[0].yaw:road.points.at(-1).yaw+PI
+      const yaw=dir>0?road.points[0].yaw:road.points[road.points.length-1].yaw+PI
       if(!nodes.has(id))nodes.set(id,[])
       nodes.get(id).push({road,dir,yaw:(yaw+PI*2)%(PI*2)})
     }
@@ -102,7 +102,7 @@ export function alongWalk(d,i,start,end,length){
 // traffic controller. Use the opposite pavement if the fork is too narrow.
 export function signalSite(w,road,dir,signals){
   const node=dir===1?road.a:road.b
-  const yaw=dir===1?road.points[0].yaw:road.points.at(-1).yaw+PI
+  const yaw=dir===1?road.points[0].yaw:road.points[road.points.length-1].yaw+PI
   const cross=road.crossings[dir===1?0:1]
   for(const span of [[cross+1.63,cross+1.87,cross-1.64,cross+2.16,cross-2.05],[-7,-8,-9,-10,-11,-12,-13,-14,-15,-16,-17,-18,-19,-20]]){
     for(const side of [1,-1])for(const d of span){

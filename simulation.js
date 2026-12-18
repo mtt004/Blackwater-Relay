@@ -23,7 +23,7 @@ function path(points) {
     p.s = length
     p.yaw = tangent(points[max(0, i - 1)], points[min(points.length - 1, i + 1)])
   })
-  return {points, length, start: points[0], end: points.at(-1)}
+  return {points, length, start: points[0], end: points[points.length-1]}
 }
 
 function sample(track, s) {
@@ -103,9 +103,11 @@ function buildLanes(world) {
 }
 
 export class Simulation {
-  constructor(world) {
+  constructor(world,density=1,economy=false) {
+    this.economy=economy
     this.world = world
     this.harbour = new Harbour(world)
+    this.adrift=new Set()
     Object.assign(this, buildLanes(world))
     this.time = this.tick = 0
     this.rng = 17841
@@ -118,7 +120,7 @@ export class Simulation {
     this.reserved = []
     this.resetPolice()
     this.nearby(world.spawn)
-    this.populate(world.spawn, 1, 180)
+    this.populate(world.spawn, density, 180)
     this.starter = this.cars.find(c => c.parked)
     if (this.starter){const {x,z,yaw}=this.starter;this.starter.owned=true;this.starter.home={x,z,yaw}}
     this.tractors = (world.tractors || []).map(pose => ({...pose, kind: 'tractor',
@@ -141,13 +143,15 @@ export class Simulation {
   green(node, approachYaw) { return this.signalPhase(node, approachYaw) < 9.5 }
 
   nearby(p) {
+    this.nearOrigin={x:p.x,z:p.z}
     const candidates = []
+    const radius=this.economy?242:340
     for (const lane of this.lanes) {
       const {x0,x1,z0,z1}=lane.bounds
-      if(p.x<x0-340||p.x>x1+340||p.z<z0-340||p.z>z1+340)continue
+      if(p.x<x0-radius||p.x>x1+radius||p.z<z0-radius||p.z>z1+radius)continue
       for (const pt of lane.axis.points) {
         const d = d2(pt, p)
-        if (d < 340 ** 2 && pt.s >= 14 && pt.s <= lane.axis.length - 14)
+        if (d < radius ** 2 && pt.s >= 14 && pt.s <= lane.axis.length - 14)
           candidates.push({lane, s: pt.s, d})
       }
     }
@@ -223,14 +227,14 @@ export class Simulation {
     const urban = min(1, this.town.length / 760)
     const goals = {parked: Math.round(28 * density * urban),
       car: Math.round(min(47, this.near.length / 24) * density),
-      police: 5, ped: Math.round(105 * density * max(urban, this.boardwalk.length ? 0.2 : 0))}
+      police: this.economy?Math.max(3,this.stars):5, ped: Math.round(105 * density * max(urban, this.boardwalk.length ? 0.2 : 0))}
     for (const list of [this.cars, this.people]) {
       for (let i = list.length - 1; i >= 0; --i) {
         const a = list[i]
         if (a.taken || a.owned || a.kind === 'officer') continue
         const type = a.parked ? 'parked' : a.kind
         const dist = d2(p, a)
-        if (!a.officer && (dist > 380 ** 2 || (counts[type] >= goals[type] && dist > 95 ** 2))) {
+        if (!a.officer && (dist > (this.economy?288:380) ** 2 || (counts[type] >= goals[type] && dist > 95 ** 2))) {
           if (a.lane && this.reserved[a.lane.to] === a) this.reserved[a.lane.to] = null
           list.splice(i, 1)
         } else counts[type]++
@@ -420,22 +424,42 @@ export class Simulation {
     // Penalise lanes with stranded vehicles, so a responding unit can
     // choose a parallel street instead of joining a stationary queue.
     const delayed = new Set(this.cars.filter(c => c.stalled > 4 || c.impact).map(c => c.lane))
-    const done = new Uint8Array(cost.length)
+    // A binary heap only revisits junctions whose cost just improved.
+    // Dispatch shares this distance table across all pursuing police units.
+    const heap=[]
+    const enqueue=(node,d)=>{
+      let i=heap.length
+      while(i){
+        const parent=(i-1)>>1
+        if(heap[parent].d<=d)break
+        heap[i]=heap[parent];i=parent
+      }
+      heap[i]={node,d}
+    }
     cost[nearest.from] = at
     cost[nearest.to] = nearest.axis.length - at
     this.targetRoad = nearest.road
-    while (true) {
-      let from = -1, shortest = Infinity
-      for (let i = 0; i < cost.length; ++i) {
-        if (!done[i] && cost[i] < shortest) {
-          shortest = cost[i]
-          from = i
+    enqueue(nearest.from,at)
+    enqueue(nearest.to,cost[nearest.to])
+    while(heap.length){
+      const {node:from,d:shortest}=heap[0],tail=heap.pop()
+      if(heap.length){
+        let i=0
+        while(2*i+1<heap.length){
+          let child=2*i+1
+          if(child+1<heap.length&&heap[child+1].d<heap[child].d)child++
+          if(heap[child].d>=tail.d)break
+          heap[i]=heap[child];i=child
         }
+        heap[i]=tail
       }
-      if (from < 0) break
-      done[from] = 1
-      for (const l of this.outgoing[from])
-        cost[l.to] = min(cost[l.to], shortest + l.axis.length + (delayed.has(l.reverse) ? 80 : 0))
+      if(shortest!==cost[from])continue
+      for(const l of this.outgoing[from]){
+        const next=shortest+l.axis.length+(delayed.has(l.reverse)?80:0)
+        if(next>=cost[l.to])continue
+        cost[l.to]=next
+        enqueue(l.to,next)
+      }
     }
   }
 
@@ -592,8 +616,8 @@ export class Simulation {
       a.replan = this.time + 1
       a.route = this.visible(a, goal) ? [] : this.footRoute(a, goal)
     }
-    while (a.route.length && d2(a, a.route.at(-1)) < 0.95) a.route.pop()
-    const target = a.route.at(-1) || goal
+    while (a.route.length && d2(a, a.route[a.route.length-1]) < 0.95) a.route.pop()
+    const target = a.route[a.route.length-1] || goal
     const pace = retreat ? 4.7 : this.searching ? 3.6 : 5.5 + this.stars * 0.35
     if (d2(a, target) > (a.route.length ? 0.8 : 1.3) ** 2) this.walkToward(a, target, pace, dt)
     else a.speed = 0
@@ -669,7 +693,7 @@ export class Simulation {
       // allowance avoids repeatedly opening and closing a gap in slow queues.
       target = min(target, sqrt(max(0, ahead ** 2 + 10 * (gap - c.speed * (siren ? 0.2 : 0.55)))))
     }
-    if (!p.deck && p.mode !== 'boat') consider(p, p.mode === 'foot')
+    if (!p.deck && !p.inside && !p.swim && p.mode !== 'boat') consider(p, p.mode === 'foot')
     for (const other of this.cars) {
       if (c === other || other.taken) continue
       if (d2(other, c) > 55 ** 2) continue
@@ -920,7 +944,7 @@ export class Simulation {
       const a=this.people[i]
       for(let j=0;j<i;j++){
         const b=this.people[j],dx=b.x-a.x,dz=b.z-a.z
-        if(abs(dx)>.72||abs(dz)>.72)continue
+        if(abs(dx)>.72||abs(dz)>.72||a.inside!==b.inside&&!!(a.inside||b.inside))continue
         const d=sqrt(dx*dx+dz*dz)
         if(d>=.72||d===0)continue
         const scale=(.72-d)*.5/d
@@ -939,13 +963,25 @@ export class Simulation {
     this.tick++
     this.harbour.step(this,p,dt)
     this.driving(dt, p)
-    if (this.tick % 60 === 1) this.nearby(p)
-    if (this.tick % 12 === 1) this.populate(p, clamp(density, 0.25, 1.5), 5)
-    if (this.stars && (this.report || this.tick % 15 === 0)) this.dispatch(p)
+    // Reuse the sorted lane candidates while the player stays in a block.
+    // Fast travel still reseeds immediately through arrive().
+    if (this.tick % (this.economy?15:60) === 1 &&
+        (!this.economy || !this.nearOrigin || d2(p,this.nearOrigin)>22**2)) this.nearby(p)
+    if (this.tick % (this.economy?8:12) === 1) this.populate(p, clamp(density, 0.25, 1.5), 5)
+    if (this.stars && (this.report || this.tick % (this.economy?8:15) === 0)) this.dispatch(p)
     for (const c of this.cars) {
       if (c.taken || recoverCar(this, c, dt) || c.parked || c.officer) continue
-      if ((this.tick + c.seed) % 6 === 0 || this.tick === 1) this.plan(c, p)
-      if (!c.officer) this.drive(c, dt)
+      // Off-screen traffic retains the same route, reservations and signals.
+      // Stagger movement by persistent id, and carry time across tier changes.
+      let elapsed=dt
+      if(this.economy&&!c.siren&&!c.lane.road.bridge?.lift&&this.tick>1){
+        const dist=d2(c,p)
+        const stride=dist>164**2?4:dist>119**2?2:1
+        if((this.tick+c.seed)%stride){c.debt=(c.debt||0)+dt;continue}
+      }
+      if(c.debt){elapsed+=c.debt;c.debt=0}
+      if ((this.tick + c.seed) % (this.economy?4:6) === 0 || this.tick === 1) this.plan(c, p)
+      if (!c.officer) this.drive(c, elapsed)
     }
     let detained = false
     for (let i = this.people.length - 1; i >= 0; --i) {
@@ -954,9 +990,19 @@ export class Simulation {
       if (a.kind === 'officer') {
         if(this.harbour.closed&&onBridge(a,2)&&this.clearFootway(a,dt))continue
         if (this.officer(a, p, dt)) detained = true
-      } else this.walk(a, p, dt)
+      } else {
+        if(this.economy&&!a.panic&&!a.cross&&!a.displaced&&!a.bench){
+          const dist=d2(a,p)
+          const stride=dist>126**2?4:dist>83**2?2:1
+          if((this.tick+a.seed)%stride&&!(this.harbour.closed&&onBridge(a,5))){
+            a.debt=(a.debt||0)+dt
+            continue
+          }
+        }
+        this.walk(a,p,dt+(a.debt||0));a.debt=0
+      }
     }
-    if(this.tick%3===0)this.separateWalkers()
+    if(this.tick%(this.economy?2:3)===0)this.separateWalkers()
     this.collide(p)
     this.arrestProgress = clamp(this.arrestProgress + dt * (detained ? 0.8 : -0.65), 0, 1)
     if (this.arrestProgress === 1) this.arrested = true

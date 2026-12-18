@@ -134,7 +134,7 @@ function chassis(m,type,sport,police,shape){
       const lip=inArch?radius+sqrt(max(0,arch*arch-dx*dx)):lower(z)
       const h=(lip-lower(z))/(shoulders(z)-lower(z))
       const column=rows.map(v=>edge(s,z,h+(1-h)*v))
-      const rim=sill(z,s),mid=column.at(-1)
+      const rim=sill(z,s),mid=column[column.length-1]
       if(!m.far){
         const [x,y,d]=column[0]
         well.push([[x,y,d],[x-s*.22,y,d]])
@@ -152,7 +152,7 @@ function chassis(m,type,sport,police,shape){
         const [w,y,z]=edge(1,s*nose,h)
         return [u*w,y,z+s*.115*(1-u**4)]
       })
-      const a=col.at(-1),b=bonnet(s*nose,u)
+      const a=col[col.length-1],b=bonnet(s*nose,u)
       if(!m.far)col.push([a[0]*.48+b[0]*.52+.023*u,a[1]*.35+b[1]*.65,.5*(a[2]+b[2])+.015*s*(1-u*u)])
       loop.push([...col,b])
     }
@@ -198,7 +198,7 @@ function sideTrim(m,type,sport,police,s,shape){
       const sweep=v===divider?.068*h*(1-h):v<0?.078*(1-h)**3:-.059*(1-h)**3
       return edge(s,v+sweep,h)
     })
-    const [x,y,z]=points.at(-1),[rx,ry]=sill(v,s)
+    const [x,y,z]=points[points.length-1],[rx,ry]=sill(v,s)
     points.push([x*.48+rx*.52+s*.023,y*.35+ry*.65,z],[rx,ry,z])
     strip(black,points,.005)
   }

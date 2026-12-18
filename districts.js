@@ -1,3 +1,4 @@
+import {carve} from './openings.js'
 import {rescueService} from './rescueView.js'
 import {cargoView} from './fleetView.js'
 import {ferryService} from './ferry.js'
@@ -24,6 +25,10 @@ export function districts(scene,world,streets){
       x:(i+.5)*size,z:(j+.5)*size,radius:size*.71,kind,key,lots:[],models:[],active:4,maxHeight:0
     })
     const block=batches.get(key)
+    if(key.startsWith('site/')){
+      block.door=world.entrances?.find(a=>a.place.name===q.name)
+      block.x=q.x;block.z=q.z;block.radius=q.r||Math.hypot(q.width,q.depth)*.5
+    }
     const name=partNames.get(generate)
     if(!name)throw Error('Missing scenery model for '+kind)
     block.lots.push({q,name})
@@ -50,6 +55,7 @@ export function districts(scene,world,streets){
   function assemble(block,lod){
     const ready=stream.take(code(block,lod))
     const mesh=new T.Mesh(ready?ready[0][1]:assembleBlock(block.lots,lod),material)
+    if(block.door&&lod<3)carve(mesh.geometry,block.door)
     reflectable(mesh,lod<2)
     mesh.name=block.kind+' · '+lod
     mesh.matrixAutoUpdate=false
@@ -67,8 +73,8 @@ export function districts(scene,world,streets){
     b.models[lod]=null
   }
   function desired(b,d,q,active){
-    const outer=b.maxHeight>27?min(1890,max(1300,q.range*4)):q.range*1.58+273
-    const detail=q.detail+b.radius*.78
+    const outer=q.economy?(b.maxHeight>27?832:316):b.maxHeight>27?min(1890,max(1300,q.range*4)):q.range*1.58+273
+    const detail=q.detail+b.radius*(q.economy?.59:.78)
     return d<detail+(active===0?14:0)?0:
       d<q.detail*1.96+b.radius+(active===1?22:0)?1:
       d<q.range*1.35+b.radius?2:d<outer+b.radius?3:4
@@ -85,14 +91,14 @@ export function districts(scene,world,streets){
     handling(p,q,t,game.sim.harbour)
     const distance=hypot(lastX-p.x,lastZ-p.z)
     const site=p.inside?.place.name
-    if(lastSite===site&&distance<3.2&&preset===q&&!catchup)return
+    if(lastSite===site&&distance<(q.economy?6.4:3.2)&&preset===q&&!catchup)return
     lastSite=site
     const instant=distance>154||!preset
     lastX=p.x;lastZ=p.z;preset=q;catchup=false
     const pending=[]
     for(const b of sets){
       const d=hypot(b.x-p.x,b.z-p.z)
-      const next=site&&b.key==='site/'+site?4:desired(b,d,q,b.active)
+      const next=b.door&&d<78?0:desired(b,d,q,b.active)
       if(next===b.active){
         if(next>0&&d<q.range*1.5+b.radius+50){
           const ahead=desired(b,d-34,q,b.active)

@@ -51,6 +51,11 @@ export function reflection(uniforms,ocean=false){
   uniforms.mirrorLight={value:0}
   let last=-10,x=Infinity,z=Infinity
   return (renderer,camera,scene,p,q,frame,game)=>{
+    if(q.economy){
+      // The analytic sky reflection and wet specular lobe remain active.
+      uniforms.mirrorLight.value=0
+      return
+    }
     const dShore=game.world.shore(p.x,p.z)
     const strength=ocean
       ?1-T.MathUtils.smoothstep(dShore,q.mirror?72:28,q.mirror?172:66)

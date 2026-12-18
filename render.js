@@ -1,6 +1,7 @@
+import {floatingPose} from './waterBodies.js'
 import {swimFloor} from './diveSites.js'
 import {interiors} from './interiors.js'
-import {roomClear} from './venues.js'
+import {passage,floorHeight} from './venues.js'
 import {marineLife} from './reef.js'
 import {swimGear} from './reef.js'
 import {fittings,localPoint,inCabin,cabinPlan} from './marine.js'
@@ -31,7 +32,7 @@ const {sin,cos,abs,PI,max,min}=Math
 
 export const presets=[
   // Pixel budget, view range, detailed building / character distances, sun shadow settings.
-  ['Potato',.72,216,47,26,1024,36,5,false,.75],
+  ['Potato',.34,152,29,15,512,25,12,false,.35],
   ['Low',.93,278,59,33,1024,37,4,false,.86],
   ['Medium',1.48,342,76,45,1536,47,2,false,1],
   ['High',2.12,428,100,62,2048,63,1,true,1.12],
@@ -60,12 +61,17 @@ function architecture(scene,world){
     for(const mesh of meshes)mesh.geometry.dispose()
     return batch
   }
+  let lastX=Infinity,lastZ=Infinity,settings,unfinished=false
   return (p,q,initial)=>{
+    if(!initial&&!unfinished&&settings===q&&(lastX-p.x)**2+(lastZ-p.z)**2<(q.economy?3.3:1.46)**2)return
+    lastX=p.x;lastZ=p.z;settings=q;unfinished=false
     const pending=[]
     for(const b of blocks.values()){
-      const d=dist(b,p)
+      const dx=b.x-p.x,dz=b.z-p.z
+      if(b.lod===3&&dx*dx+dz*dz>(q.range+56)**2)continue
+      const d=Math.sqrt(dx*dx+dz*dz)
       const threshold=(v,l)=>v+(b.lod===l?9:0)
-      const target=d<threshold(q.detail+32,0)?0:d<threshold(q.detail*1.6+61,1)?1:d<q.range+54?2:3
+      const target=d<threshold(q.detail+(q.economy?21:32),0)?0:d<threshold(q.detail*1.6+(q.economy?42:61),1)?1:d<q.range+54?2:3
       if(b.lod===target)continue
       if(target===3){
         scene.remove(b.layers[b.lod])
@@ -76,7 +82,7 @@ function architecture(scene,world){
     }
     const start=performance.now()
     for(const {b,d,target} of pending.sort((a,b)=>a.d-b.d)){
-      if(!initial&&!b.layers[target]&&d>70&&performance.now()-start>2.5)break
+      if(!initial&&!b.layers[target]&&d>(q.economy?57:70)&&performance.now()-start>(q.economy?1.35:2.5)){unfinished=true;break}
       if(b.lod!==3)scene.remove(b.layers[b.lod])
       scene.add(b.layers[target]||create(b,target))
       b.lod=target
@@ -209,10 +215,10 @@ function actors(scene,game){
       const jump=a===p?game.jump:0
       let y=boat?0:a===p&&(p.deck||p.swim||p.inside)?p.y:floorAt(game.world,a.x,a.z).y+jump
       sphere.center.set(a.x,y+1,a.z);sphere.radius=boat?4:car?3:1.55
-      if(d>19&&!frustum.intersectsSphere(sphere))continue
+      if(d>(q.economy?9:19)&&a!==p&&a!==p.vehicle&&!frustum.intersectsSphere(sphere))continue
       const entry=pool.get(a)||[]
       if(!pool.has(a))pool.set(a,entry)
-      const lod=d<q.actors*(car||boat?1.45:1)+(entry.near?6:0)||a===p.vehicle||a.siren||a.bench?0:1
+      const lod=d<q.actors*(car||boat?1.45:1)+(entry.near?6:0)||a===p.vehicle||a===p||a.siren&&(!q.economy||d<48)||a.bench&&(!q.economy||d<35)?0:1
       if(lod&&!car&&!boat&&crowd.add(a,entry,y,dt)){
         if(d<86){
           dummy.rotation.set(0,a.yaw,0)
@@ -225,6 +231,7 @@ function actors(scene,game){
       if(!model){
         model=entry[lod]=(lod?createDistantActor:createActor)(a.kind,a.seed)
         if(!lod&&(car||boat||a===p))for(const child of model.children)reflectable(child,!boat,boat)
+        model.userData.waterSolid=false
         scene.add(model)
       }
       if(!lod&&!entry.near&&entry.palette){
@@ -244,10 +251,8 @@ function actors(scene,game){
         roll=Math.atan((height(a.x+c,a.z-s)-height(a.x-c,a.z+s))/2)
       }
       if(boat&&(!a.hydro||!a.occupied)){
-        const wave=(dx,dz)=>waveHeight(a.x+dx,a.z+dz,t,game.wetness)
-        y=.035+wave(0,0)*.88
-        pitch=(wave(-s*1.5,-c*1.5)-wave(s*1.5,c*1.5))/3-min(.112,abs(a.speed)*.008)
-        roll=(wave(c,-s)-wave(-c,s))*.46
+        const pose=floatingPose(a,t,game.wetness,sim.water)
+        y=pose.y;pitch=pose.pitch;roll=pose.roll
       }
       model.position.set(a.x,y,a.z)
       if(a.bench)model.seatHeight=a.bench.y-y
@@ -281,7 +286,7 @@ function actors(scene,game){
       if(!lod)animateActor(model,dt,t,a.speed,a.steer,a.siren,a.braking,a===p.vehicle?'player':a.occupied,a===p?game.jump:0,a)
       if(a===p&&!lod)swimGear(model,p.swim)
       if((a===p||boat||a.hydro)&&!model.submersible){
-        model.traverse(o=>o.layers.enable(6))
+        model.traverse(o=>{o.layers.enable(6);o.layers.enable(7)})
         model.submersible=true
       }
       if(a===p.vehicle){
@@ -317,6 +322,8 @@ export class View{
   constructor(game,canvas,context){
     const scene=this.scene=new T.Scene()
     this.game=game
+    game.world.waterScene=scene
+    game.world.cityScene=true
     this.camera=new T.PerspectiveCamera(61,1,.075,2100)
     this.camera.layers.enable(1)
     this.camera.layers.enable(2)
@@ -332,16 +339,16 @@ export class View{
     this.updateStreets=streets(scene,game.world)
     this.buildings=architecture(scene,game.world)
     this.actors=actors(scene,game)
+    this.interiors=interiors(scene,game)
     this.landmarks=landmarks(scene,game.world)
     this.districts=districts(scene,game.world,this.updateStreets)
     this.guidance=guidance(scene,game)
     this.marineLife=marineLife(scene,game)
-    this.interiors=interiors(scene,game)
     this.frame=0
     this.zoom=1
     this.scale=1
     this.budget=new FrameBudget()
-    this.setQuality(0)
+    this.setQuality(game.preset??0)
     this.prime({x:25,z:344},0)
   }
   prime(target,priority=1000){
@@ -417,7 +424,7 @@ export class View{
       if(p.ride)camera.position.set(p.x,p.y+1.186,p.z)
       else{
         const a=p.inside
-        camera.position.set(a.x+(a.depth*.5+.51)*a.s,a.y+(a.id===1?8.94:2.3),a.z+(a.depth*.5+.51)*a.c)
+        camera.position.set(a.x+(a.front+1.37)*a.s,a.y+(a.id===1?8.94:2.3),a.z+(a.front+1.37)*a.c)
       }
       camera.lookAt(camera.position.x+sin(yaw),camera.position.y-Math.tan(game.pitch),camera.position.z+cos(yaw))
     }else if(p.swim){
@@ -469,10 +476,14 @@ export class View{
       let range=(boat?10.8:tractor?9.84:car?7.45:p.cabin?2.72:4.13)*this.zoom+abs(p.speed)*.044
       const side=p.vehicle||p.deck?0:.43
       const x=p.x-cz*side,z=p.z+sx*side,y=p.y+(tractor?2.45:p.vehicle?1.33:1.42)-game.jump*.56
-      for(let r=.5;r<=range;r+=.22){
+      const entry=p.mode==='foot'&&!p.deck&&(p.inside||game.life.nearestDoor(p))
+      let doorway=false
+      for(let r=.26;r<=range;r+=.22){
         const a=x-sx*r*cos(pitch),b=z-cz*r*cos(pitch)
-        if(p.inside){
-          if(!roomClear(p.inside,a,b,.217)){range=max(.22,r-.286);break}
+        if(entry){
+          const clear=passage(entry,a,b,p,.196)
+          if(clear===false||clear===undefined&&w.solid(a,b,.25)){range=max(.22,r-.26);break}
+          if(clear&&localPoint(entry,{x:a,z:b}).v>entry.edge-.41)doorway=true
         }else if(p.deck){
           const {u,v}=localPoint(p.deck,{x:a,z:b})
           if(p.cabin?!inCabin(p.deck,u,v,.2):fittings(p.deck,u,v,p.upper,.173)){range=max(.48,r-.23);break}
@@ -480,9 +491,13 @@ export class View{
       }
       camera.position.set(x-sx*range*cos(pitch),y+sin(pitch)*range+game.shake*sin(124*t),z-cz*range*cos(pitch))
       if(p.cabin)camera.position.y=min(camera.position.y,p.y-game.jump+cabinPlan(p.deck).head-.683)
-      if((p.deck||p.inside)&&range<1.34){
+      if(p.inside||doorway){
+        const h=p.inside?floorHeight(p):entry.floor
+        camera.position.y=min(camera.position.y,h+(doorway||p.elevator||p.lobby?2.78:entry.head-.51))
+      }
+      if((p.deck||entry)&&range<1.34){
         game.hideAvatar=true
-        camera.position.set(x,p.y+1.589,z)
+        camera.position.set(p.x,p.y+1.589,p.z)
       }
       const ground=p.deck||p.inside?p.y-game.jump:boat&&w.shore(camera.position.x,camera.position.z)<0?0:w.height(camera.position.x,camera.position.z)
       camera.position.y=max(camera.position.y,ground+.55,.7)
@@ -494,7 +509,8 @@ export class View{
         if(cross<1.9)camera.position.y=max(camera.position.y,y+clamp((1.9-cross)*1.2,0,1.65))
       }
       const up=max(0,-pitch-.122)
-      camera.lookAt(x+sx*1.7,y-.13+(range*cos(pitch)+1.7)*Math.tan(up),z+cz*1.7)
+      if(entry&&range<1.34)camera.lookAt(p.x+sx,camera.position.y-Math.tan(pitch),p.z+cz)
+      else camera.lookAt(x+sx*1.7,y-.13+(range*cos(pitch)+1.7)*Math.tan(up),z+cz*1.7)
     }
     const fov=T.MathUtils.damp(camera.fov,p.scope?clamp(37*this.zoom,14,68):(game.firstPerson&&!intro&&p.mode!=='ship'?71:61)+(intro?0:min(10,abs(p.speed)*.29)),4,dt)
     if(abs(camera.fov-fov)>.001){camera.fov=fov;camera.updateProjectionMatrix()}
@@ -513,7 +529,7 @@ export class View{
     this.buildings(focus,q,this.frame<2||intro!==this.intro)
     this.intro=intro
     this.updateStreets(focus,q.range,game.wetness,game.daylight)
-    this.updateProps(focus,camera,q.range,game.daylight)
+    this.updateProps(focus,camera,q.range,game.daylight,q.economy,this.frame)
     this.actors(camera,q,dt)
     if(game.firstPerson&&p.vehicle&&game.pilotModel&&!intro){
       const model=game.pilotModel

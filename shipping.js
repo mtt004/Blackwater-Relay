@@ -195,7 +195,7 @@ export function helmStep(w,h,q,dt){
   const across=flow&&!q.brake?flow.x*q.c-flow.z*q.s:0
   const drag=power*((q.speed-along)/cruise)**2
   const waveForce=-9.81*(q.pitch||0)*.236
-  const thrust=power*q.engine*(q.engine<0?.566:1)
+  const thrust=q.driveForce=power*q.engine*(q.engine<0?.566:1)
   q.speed=clamp(approach(q.speed+dt*(thrust+waveForce),along,dt*(drag+(q.brake?power*1.53:.042))),-cruise*.618,cruise)
   q.sideSpeed=approach(q.sideSpeed,q.thrust*slow*2.28+across,dt*(q.thrust||q.brake?.98:.22))
   const yawRate=(cutter?.259:q.ferry?.166:.098)*q.rudder*clamp(q.speed/4.4,-1,1)

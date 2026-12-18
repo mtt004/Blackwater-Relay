@@ -1,3 +1,4 @@
+import {localWater} from './surfaceView.js'
 import * as T from 'three'
 import {Masonry} from './districtMesh.js'
 import {random} from './world.js'
@@ -319,12 +320,13 @@ function upperSurface(scene,uniforms){
     side:T.DoubleSide,uniforms,
     vertexShader:`
       ${swell}
+      ${localWater}
       varying vec3 world;
       varying vec2 grad;
       void main(){
         world=position;
         world.xz+=floor(cameraPosition.xz);
-        vec3 wave=waves(world.xz);
+        vec3 wave=waves(world.xz)+disturbanceAt(world.xz).xyz;
         world.y=wave.x;
         grad=wave.yz;
         gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
@@ -442,7 +444,7 @@ export function marineLife(scene,game){
   })
   let uniforms,plants,school,weathered
   function setup(){
-    uniforms={time:{value:0},rain:{value:0},day:{value:1},murk:{value:new T.Color(0x085467)},
+    uniforms={...game.world.surfaceView.uniforms,time:{value:0},rain:{value:0},day:{value:1},murk:{value:new T.Color(0x085467)},
       bottom:{value:texture('beach')},lightMap:{value:game.world.seaTexture}}
     uniforms.shade={value:new T.Vector4(0,0,1,1)}
     weathered=abyssMaterial(uniforms,false,true)
@@ -456,6 +458,7 @@ export function marineLife(scene,game){
     const {p}=game,submerged=p.swim?.submerged&&p===focus
     if(submerged){
       if(!uniforms)setup()
+      game.world.surfaceView.update(game.sim.water)
       uniforms.shade.value.set(0,0,1,1)
     }
     for(const item of entries){
@@ -465,7 +468,7 @@ export function marineLife(scene,game){
       line.visible=dist<57
       if(item.shell)item.shell.visible=item.art.visible=false
       if(!flag.visible)continue
-      const level=waveHeight(x,z,t,game.wetness)
+      const level=waveHeight(x,z,t,game.wetness,game.sim.water)
       flag.position.set(x,level,z)
       flag.rotation.set(.089*sin(t*1.7+id),t*.14,.125*sin(t*1.5-.76))
       line.position.set(x,(y+level)*.5,z)

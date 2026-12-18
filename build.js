@@ -3,7 +3,7 @@ import {readFile,writeFile,rename,rm} from 'node:fs/promises'
 import {runtimeAssets} from './bake.js'
 const define=await runtimeAssets()
 const result=await build({entryPoints:['main.js'],bundle:true,write:false,minify:true,legalComments:'inline',
-  target:'es2022',define})
+  target:'es2019',define})
 const html=await readFile('index.html','utf8')
 const code=result.outputFiles[0].text.replaceAll(/<\/script/gi,'<\\/script')
 const license=await readFile('node_modules/three/LICENSE','utf8')

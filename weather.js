@@ -163,6 +163,6 @@ export function atmosphere(scene,uniforms){
   return quality=>{
     const rain=uniforms.rain.value
     drops.visible=rain>.025
-    drops.geometry.setDrawRange(0,2*Math.round((quality.shadow<=1024?1700:3400)*(.45+.55*rain)))
+    drops.geometry.setDrawRange(0,2*Math.round((quality.economy?570:quality.shadow<=1024?1700:3400)*(.45+.55*rain)))
   }
 }

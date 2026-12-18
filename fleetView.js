@@ -102,6 +102,7 @@ export function cargoView(scene,mat){
       }
       if(!e){
         e={root:new T.Group(),level:5}
+        e.root.userData.waterSolid=false
         entries.set(q,e);scene.add(e.root)
       }
       const near=q.depth*.5+quality.detail*.79

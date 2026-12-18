@@ -152,3 +152,29 @@ export function returnBoat(boats,q,p){
     return t.u< -q.width*.5&&t.u> -q.width*.5-6.8&&abs(t.v-v)<4.28&&!b.occupied
   })
 }
+
+// Watertight collision surface for the articulated ship models. The top of
+// this low-detail shell seals deck hatches. Cross sections follow the same
+// stations and flare as the visible plating in the three mesh builders.
+export function vesselSkin(q){
+  const outline=q.cutter?cutterHull:q.ferry?ferryHull:cargoHull
+  const rings=q.cutter?[[-1.86,.642],[.271,.903],[.428,.909],[3.12,.991]]:
+    q.ferry?[[-2.8,.69],[.51,.923],[3.59,1]]:[[-3.6,.866],[1.07,1],[6.81,1]]
+  const data=[]
+  const quad=(a,b,c,d)=>data.push(...a,...b,...c,...a,...c,...d)
+  const pt=(j,i,s)=>[s*q.width*.5*outline[j][1]*rings[i][1],rings[i][0],outline[j][0]*q.depth*.5]
+  const top=rings.length-1
+  for(let j=1;j<outline.length;j++){
+    quad(pt(j-1,0,-1),pt(j-1,0,1),pt(j,0,1),pt(j,0,-1))
+    quad(pt(j-1,top,-1),pt(j,top,-1),pt(j,top,1),pt(j-1,top,1))
+    for(let i=1;i<=top;i++)for(const s of [-1,1]){
+      const a=s>0?j-1:j,b=s>0?j:j-1
+      quad(pt(a,i-1,s),pt(a,i,s),pt(b,i,s),pt(b,i-1,s))
+    }
+  }
+  for(const j of [0,outline.length-1])for(let i=1;i<=top;i++){
+    const s=j?1:-1
+    quad(pt(j,i-1,-s),pt(j,i-1,s),pt(j,i,s),pt(j,i,-s))
+  }
+  return data
+}

@@ -222,6 +222,7 @@ export function ferryService(scene,material){
     return mesh
   }
   const ships=[true,false].map(near=>make('Alder Ferry · '+(near?'promenade':'distant'),m=>ferryModel(m,near)))
+  for(const mesh of ships)mesh.userData.waterSolid=false
   const piers=terminals.map((d,i)=>make(d.name,m=>landing(m,d,i,true)))
   const ramp=make('Ferry boarding ramp',m=>{
     m.box(3.478,-.152,0,6.956,.16,3.134,slate,-2,true)
