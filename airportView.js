@@ -254,7 +254,7 @@ export function airportView(scene,game){
       const d=hypot(a.x-p.x,a.z-p.z)
       if(d>(t.plane?1310:588))continue
       let r=fleet.get(a)
-      if(!r||!r.close&&d<152){
+      if(!r||!r.close&&d<152||r.broken&&!a.damage){
         if(r){recycle(r.root);recycle(r.shade)}
         r=aircraftModel(a,d<190)
         world.add(r.root)
@@ -264,7 +264,8 @@ export function airportView(scene,game){
         fleet.set(a,r)
       }
       poseAircraft(r,a,traffic.time,a===t.plane&&t.airView===1)
-      r.shade.visible=a.agl<13
+      r.broken=!!a.damage
+      r.shade.visible=a.agl<13&&!a.ditch&&!a.lost&&game.world.shore(a.x,a.z)>0
       if(r.shade.visible){
         r.shade.position.set(a.x,game.world.height(a.x,a.z)+.11,a.z);r.shade.rotation.y=a.yaw
         r.shade.scale.setScalar(1+a.agl*.062)

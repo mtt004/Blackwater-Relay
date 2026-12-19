@@ -273,7 +273,7 @@ function shoreWall(m,b,lod){
   const dx=(x1-x0)/n,dz=(z1-z0)/n,L=Math.hypot(dx,dz)
   const p=(t,r,y)=>[x0+t*dx+dz*r/L,y,z0+t*dz-dx*r/L]
   for(let i=0;i<n;i++){
-    m.quad(p(i,-.09,-2),p(i+1,-.09,-2),p(i+1,-.09,2.35),p(i,-.09,2.35),0x847e70,21,1,2)
+    m.quad(p(i,-.09,-6.6),p(i+1,-.09,-6.6),p(i+1,-.09,2.35),p(i,-.09,2.35),0x847e70,21,1,2)
     m.quad(p(i,-.09,2.35),p(i+1,-.09,2.35),p(i+1,6,2.35),p(i,6,2.35),0x726e65)
     m.beam(p(i,-.11,2.32),p(i+1,-.11,2.32),.18,iron)
     m.beam(p(i,.66,2.341),p(i+1,.66,2.341),.119,safety)

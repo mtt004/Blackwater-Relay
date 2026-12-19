@@ -1,10 +1,12 @@
+import {streetClear,footGravity,vehicleGravity,roadContact} from './gravity.js'
+import {overpass} from './structures.js'
 import {Transport} from './transport.js'
 import {DisplacedWater} from './displacedWater.js'
 import {IslandLife} from './islandLife.js'
 import {passage,floorHeight,streetHeight} from './venues.js'
 import {discoveryAtSea} from './diveSites.js'
 import {goOverboard,swimStep,swimmingAction,waterOpen,waterRecovery,walkWater} from './swim.js'
-import {boatStep,floodContact,waterDrag} from './ocean.js'
+import {boatStep,waterDrag} from './ocean.js'
 import {tires} from './dynamics.js'
 import {controls as shipControls,leaveHelm} from './shipping.js'
 import {boardingAction} from './boarding.js'
@@ -18,7 +20,7 @@ const {abs,sin,cos,atan2,hypot,max,min,PI}=Math
 export const turn=(a,b)=>atan2(sin(a-b),cos(a-b))
 export const dist=(a,b)=>hypot(a.x-b.x,a.z-b.z)
 const towards=(v,target,rate)=>v+clamp(target-v,-rate,rate)
-const idle=()=>({dynamics:null,autoHold:false,steer:0,slip:0,spin:0,lean:0,dive:0,skid:0,braking:false,
+const idle=()=>({air:null,groundRate:0,dynamics:null,autoHold:false,steer:0,slip:0,spin:0,lean:0,dive:0,skid:0,braking:false,
   accelerator:0,brake:0,lock:0,shift:0,impact:null,hit:0})
 
 export class Game{
@@ -78,12 +80,15 @@ export class Game{
     if(p.ride||p.swim||p.mode==='plane')return p.y
     if(p.inside)return floorHeight(p)
     if(p.deck)return deckY(p.deck,p,p.upper)
+    if(p.air)return p.air.y-this.jump
+    if(p.vehicle?.air)return p.vehicle.air.y
     if(p.vehicle?.hydro)return p.vehicle.hydro.y
     if(p.mode==='boat'||p.kind==='boat')return this.sim.water.balance(p.vehicle||p).y+this.sim.water.height(p.x,p.z)
     const w=this.world
     const dock=dockAt(p.x,p.z)
     if(dock&&p.mode==='foot')return landingY(dock,p.x)
-    return streetHeight(w,p.x,p.z)
+    const top=overpass(w,p.x,p.z,this.sim.harbour.bridge)
+    return top??streetHeight(w,p.x,p.z)
   }
   toast(msg,t=2.8){this.message=msg;this.until=this.sim.time+t}
   tractorYard(){
@@ -135,10 +140,11 @@ export class Game{
     Object.assign(p,idle(),{mode:boat?'boat':'car',vehicle:v,x:v.x,z:v.z,yaw:v.yaw,speed:v.speed,slip:v.slip||0,spin:v.spin||0})
     this.jump=this.vy=this.lookTimer=0
     this.camYaw=p.yaw;this.pitch=this.firstPerson?.104:v.kind==='tractor'?.31:.235
-    this.toast(boat?'Slow down near a pier or beach to step ashore':v.kind==='tractor'?'Tractor   ·   W / S   Drive & reverse     ·     Space   Brake     ·     E   Dismount':'W / S   Drive & reverse     ·     Space   Handbrake',4)
+    this.toast(boat?'Slow down near a pier or beach to step ashore':v.kind==='tractor'?'Tractor   ·   W / S   Drive & reverse     ·     Space   Brake     ·     E   Dismount':profile(v).name+'   ·   W / S   Drive & reverse     ·     Space   Handbrake',4)
     p.y=this.ground(p)
   }
   use(){
+    if(this.p.air||this.p.vehicle?.air)return
     if(this.transport.use())return
     const p=this.p,w=this.world
     const action=p.swim?discoveryAtSea(this)||swimmingAction(this):this.life.action()||boardingAction(this)
@@ -188,8 +194,11 @@ export class Game{
     const yaw=assist??(this.camYaw-atan2(right,forward))
     let v=(forward||right||assist!==undefined)?(k.has('ShiftLeft')||k.has('ShiftRight')?6.25:2.55):0
     if(p.wading)v*=1-p.wading*.58
-    this.vx=towards(this.vx,sin(yaw)*v,dt*16)
-    this.vz=towards(this.vz,cos(yaw)*v,dt*16)
+    // At toe-off the planted leg can also give a forward impulse.
+    const push=!p.air&&!p.metro&&k.has('Space')&&v>0&&hypot(this.vx,this.vz)>1.6
+    const control=p.air?(v?(p.air.vault&&p.air.vy>0?12:1.53):.15):16
+    this.vx=towards(this.vx,sin(yaw)*v,dt*control+(push?2.44:0))
+    this.vz=towards(this.vz,cos(yaw)*v,dt*control+(push?2.44:0))
     const door=!p.metro&&!p.deck&&(p.inside||this.life.nearestDoor(p))
     const open=(x,z)=>{
       if(p.metro)return this.transport.clear(x,z)
@@ -209,13 +218,9 @@ export class Game{
         }
         return deckFree(p.deck,{x,z},p.upper)
       }
-      if(this.sim.harbour.blocked(x,z,.33))return false
       const access=cargoAccess(this.sim.harbour.ships,x,z)
       if(access){p.deck=access;return true}
-      if(dockAt(x,z,-.37))return true
-      if(!w.blocked(x,z,.31)&&!w.obstacle?.(x,z,.29))return true
-      if(w.shore(x,z)<.34&&w.height(p.x,p.z)<4&&!w.solid(x,z,.33)&&!w.obstacle?.(x,z,.29))return waterOpen(this,x,z)
-      return false
+      return streetClear(this,x,z)
     }
     const x=p.x+this.vx*dt,z=p.z+this.vz*dt
     if(open(x,p.z))p.x=x
@@ -225,7 +230,14 @@ export class Game{
     if(door)this.life.cross(door)
     p.speed=hypot(this.vx,this.vz)
     if(v)p.yaw+=clamp(turn(yaw,p.yaw),-dt*10,dt*10)
-    if(k.has('Space')&&this.jump===0&&!p.elevator){this.vy=4.05;k.delete('Space')}
+    const launch=k.has('Space')&&this.jump===0&&!p.elevator
+    if(launch)k.delete('Space')
+    if(!p.metro&&!p.deck&&!p.inside&&!p.elevator){
+      footGravity(this,dt,launch)
+      return
+    }
+    p.air=null
+    if(launch)this.vy=4.05
     this.vy-=11*dt
     this.jump=max(0,this.jump+this.vy*dt)
     if(p.metro){
@@ -260,17 +272,17 @@ export class Game{
     }else this.approach=null
     const hand=k.has('Space'),sp=abs(p.speed)
     p.hit=p.vehicle.hit=max(0,p.hit-dt*2.6)
+    let slope=0
     if(boat)boatStep(p,this.sim.time,dt,throttle,right,hand,this.wetness,this.sim.water)
     else{
-      const s=sin(p.yaw),c=cos(p.yaw)
-      const hydro=floodContact(w,p.vehicle,dt,this.sim.time,this.wetness,this.sim.water)
-      const slope=(w.height(p.x+s,p.z+c)-w.height(p.x-s,p.z-c))*.5
+      slope=roadContact(this,dt)
       tires(p,dt,throttle,right,hand,slope,clamp(this.wetness,0,1),w,n)
-      waterDrag(p,hydro,dt)
+      waterDrag(p,p.vehicle.hydro,dt)
     }
     const v=velocity(p,p.yaw+p.spin*dt)
     const impact=moveHull(w,p,v,dt,boat?this.boats:null,this.sim.harbour)
     localize(p,v)
+    if(!boat)vehicleGravity(this,dt,slope)
     if(impact>1.25){
       recordHit(p,impact)
       if(!boat&&impact>3.25)this.sim.offence('Collision',impact>14?2:1,p)
@@ -312,7 +324,7 @@ export class Game{
     const heading=p.deck?.yaw
     this.sim.wetness=this.wetness
     this.sim.step(dt,p,this.density)
-    if(!travelling&&!p.metro)this.sim.water.step(this,dt)
+    if(!p.metro&&(!travelling||p.mode==='plane'&&p.y<16))this.sim.water.step(this,dt)
     this.life.step(dt)
     if(p.deck){
       const da=turn(p.deck.yaw,heading),c=cos(da),s=sin(da),x=this.vx

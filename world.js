@@ -1,3 +1,4 @@
+import {pierHalf,railing} from './structures.js'
 import {entranceSolid} from './railNetwork.js'
 import {coastalDistance,coastalElevation} from './coastalTerrain.js'
 import {airportAt,airfieldReserve,airportSolid} from './airfields.js'
@@ -190,12 +191,12 @@ export function makeWorld(){
     x,z:beachLine(x)+38+19*cos(i*4.77),yaw:-.45+sin(i*1.7)*.43
   }))
   function pier(x,z,r=0){
-    return docks.find(d=>abs(x-d.x)<3.1+r && z>d.z-28-r && z<d.z+27+r)
+    return docks.find(d=>abs(x-d.x)<pierHalf+r && z>d.z-28-r && z<d.z+27+r)
   }
   function drivable(x,z,r=1){
     return shore(x,z)>=r||!!crossing(x,z,-r-.36)
   }
-  function blocked(x,z,r=.3){return solid(x,z,r)||(!drivable(x,z,r)&&!pier(x,z,-r))}
+  function blocked(x,z,r=.3){return solid(x,z,r)||!!railing(x,z,r)||(!drivable(x,z,r)&&!pier(x,z,-r))}
   function floor(x,z){
     const dock=pier(x,z)
     if(dock)return pierDeck(z-dock.z)
@@ -307,7 +308,6 @@ export function makeWorld(){
   const register=b=>add(grid,b,b.x,b.z,hypot(b.width,b.depth)*.5+8)
   const east=easternParcels({roads,ids,places,clear,register,shore,height,pier,random})
   for(const [i,b] of bridges.entries())for(const sign of [-1,1]){
-    register({x:b.x,z:b.z+sign*12.11,width:b.deck*2,depth:.23,c:1,s:0})
     for(const end of [-1,1]){
       const x=b.x+end*b.pylon
       if(i===1){
@@ -355,8 +355,16 @@ export function makeWorld(){
       if(abs(u)<=court.curb&&v>=court.from&&v<=court.to)return courtY(court,u,v,x,z)
     }
   }
+  // Expose the same oriented solids to the flight and debris solvers.
+  // The query covers adjacent cells for a wingspan that straddles a seam.
+  function airSolids(x,z,r,out){
+    for(let i=Math.floor((x-r)/cell);i<=Math.floor((x+r)/cell);i++)
+      for(let j=Math.floor((z-r)/cell);j<=Math.floor((z+r)/cell);j++){
+        for(const o of grid.get(i*1000+j)||[])if(intersects(o,x,z,r))out.add(o)
+      }
+  }
   const spawn={x:-11,z:140.45,yaw:1.47}
   return {nodes,roads,walks,ids,lots,pavilions,courts,pavedHeight,courtY,docks,moorings,places,campanile,spawn,
-    blocked,solid,drivable,nearest,clearOfRoads,height:floor,pier,shore,bridges,tractors,...east,
+    airSolids,blocked,solid,drivable,nearest,clearOfRoads,height:floor,pier,shore,bridges,tractors,...east,
     seaLimit:4320,seaCenter:{x:1530,z:-1010}}
 }

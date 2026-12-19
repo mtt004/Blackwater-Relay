@@ -1,7 +1,9 @@
+import {profile} from './vehicleSpecs.js'
 import {nearStation,streetLocal,streetPoint,stairPlan} from './railNetwork.js'
 import {Harbour,liftSite,onBridge} from './harbour.js'
 import {beachLine} from './world.js'
 import {stopLine} from './junctions.js'
+import {roadContact,vehicleGravity} from './gravity.js'
 import {recoverCar, recoverPerson, resolveContacts} from './impacts.js'
 
 // Distances are in metres, yaw 0 looks along +Z. Both directions share a
@@ -277,6 +279,12 @@ export class Simulation {
     c.occupied = c.taken = c.siren = c.braking = false
     c.parked = true
     c.steer = c.speed = 0
+  }
+
+  ballistics(c,dt){
+    const ctx={world:this.world,p:c,sim:this,wetness:this.wetness||0,shake:0}
+    const slope=roadContact(ctx,dt)
+    return ()=>vehicleGravity(ctx,dt,slope)
   }
 
   // Rejoin the active curve after a physical impact, retaining lateral drift.
@@ -728,9 +736,10 @@ export class Simulation {
       if (!siren && other.siren && side < 5 && along < 18) yielding = true
       if (!person && !joining && remain > 22 && along > 4 && along < 17 &&
           abs(lateral + c.side) < 1.1 && (other.parked || other.officer || siren && other.speed < 5)) pass = other
-      if (side > (person ? 1.42 : 2.05) || along <= 0.25) return
+      const body=profile(c),leader=person?null:profile(other.vehicle||other)
+      if (side > body.width+(person?.445:leader.width+.1) || along <= 0.25) return
       const ahead = person ? 0 : max(0, other.speed * cos(other.yaw - c.yaw))
-      const gap = along - (person ? 3.25 : 5.45)
+      const gap = along - body.length - (person ? 1.03 : leader.length+1.02)
       // Distance required if the leader suddenly brakes. A short reaction
       // allowance avoids repeatedly opening and closing a gap in slow queues.
       target = min(target, sqrt(max(0, ahead ** 2 + 10 * (gap - c.speed * (siren ? 0.2 : 0.55)))))
@@ -757,7 +766,10 @@ export class Simulation {
     if (c.hold > 0) { c.hold -= dt; return }
     c.stalled = c.speed < 0.4 ? (c.stalled || 0) + dt : 0
     c.braking = c.target < c.speed - 0.3 || c.target < 0.2
-    c.speed += clamp(c.target - c.speed, -dt * (c.target < 0.5 ? 8 : 5), dt * (c.siren ? 5 : 2.55))
+    const body=profile(c)
+    const accel=c.siren?5:clamp(1.02+body.power*.011,1.63,3.09)
+    const grip=body.grip*(1-.21*(this.wetness||0))
+    c.speed += clamp(c.target-c.speed,-dt*min(grip,c.target<.5?8:5),dt*accel)
     const prev = c.pos
     if(c.lane.road.bridge?.lift&&this.harbour.closed){
       const allowed=this.harbour.carStop(c)

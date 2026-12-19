@@ -1,7 +1,10 @@
+import {vehicleType,vehicleTypes} from './vehicleSpecs.js'
+import {dress,fascia,enamel} from './vehicleDetails.js'
 import {Model,material,instantiate,TAU,sides,chrome,steel,ivory,paint,black,rubber,glass,red,gold,signal} from './actorModel.js'
 
 const {abs,sin,cos,max,sqrt,PI}=Math
 const plate=material(0xffffff,.41,.08,.053,'plate')
+const alloy=material(0xd5d9dc,.22,.47)
 const lens=material(0xb1c8d4,.13,.46)
 const running=material(0xf0f9ff,.13,.12,.69)
 const amber=material(0xff7e0a,.21,.25,.11)
@@ -14,15 +17,12 @@ const finishes=[0xb2241c,0xb8bdbd,0x344863,0xeae3d6,0x1f7266,0x51555a,0xb59971,0
   0x821c29,0x20232a,0xdb8b29,0x70a6a7,0xe0dfd7,0x445247,0x2d3d4c,0x55768f,0x8d1d20]
 
 // Wheelbase, envelope and lamp heights also match the simulation and light sprites.
-const cars=[
-  [2.23,.936,1.453,-1.673,-1.02,.38,1.15,.337],
-  [2.01,.962,1.534,-1.795,-1.369,.407,1.194,.316],
-  [2.24,1.064,1.72,-2.009,-1.709,.58,1.286,.372],
-  [2.248,.872,1.312,-1.879,-.827,.284,1.223,.346]
-]
+const cars=vehicleTypes.map(({length,shape:s,trans})=>[length,s.belt,s.height,s.rear,s.c,s.d,s.front,trans.radius])
+const singleDoor=type=>[3,4,6,7].includes(type)
+const seam=type=>type===6?-.572:singleDoor(type)?-.582:type===8||type===10?-.493:-.27
 
-function wheel(m,s,z,r,sport,spokes){
-  const x=.837*s
+function wheel(m,s,z,r,sport,spokes,spec){
+  const x=spec.trans.track*.5*s/spec.bodyWidth
   m.joint((z>0?'front':'rear')+s,x,r,z)
   const n=m.far?10:sport?28:18
   // Lathe profiles include a rounded tyre shoulder, recessed brake rotor and rim lip.
@@ -59,7 +59,7 @@ function wheel(m,s,z,r,sport,spokes){
         const rows=[[pt(.137,-.28,.126),pt(.137,.28,.126)],
           [pt(.38,b*.089-.117,.117),pt(.38,b*.089+.117,.117)],
           [pt(.652,b*.206-.058,.113),pt(.652,b*.206+.058,.113)]]
-        m.patch(sport?chrome:steel,rows,s<0)
+        m.patch(sport?chrome:alloy,rows,s<0)
       }
       if(sport)m.bar(black,pt(.1,0,.124),pt(.1,0,.131),.008,5)
     }
@@ -71,8 +71,8 @@ function wheel(m,s,z,r,sport,spokes){
 // Keep the glass feet, bonnet seams, wheel wells and inset lamps on it.
 function coachwork(type){
   const [length,belt,,backWindow,,,frontWindow,radius]=cars[type]
-  const axle=length*.636,bottom=[.153,.15,.215,.133][type],arch=radius+.05
-  const nose=length-.115,round=.232,rise=[.067,.086,.058,.093][type]
+  const spec=vehicleTypes[type],axle=spec.base*.5,bottom=spec.shape.clearance,arch=radius+.05
+  const nose=length-.115,round=.232,rise=spec.shape.rise
   const curve=z=>max(0,1+(abs(z)-nose)/round)**2
   const archWeight=z=>Math.exp(-((abs(z)-axle)**2)/.253)
   const lower=z=>bottom+(z<0?.104:.031)*curve(z)
@@ -159,13 +159,14 @@ function chassis(m,type,sport,police,shape){
     if(!m.far){
       m.patch(black,well)
       m.patch(black,liner)
-      m.patch(type===2?diffuser:paint,flare,true)
+      m.patch([2,6,8,9].includes(type)?diffuser:paint,flare,true)
       sideTrim(m,type,sport,police,s,shape)
     }
-    for(const end of sides)wheel(m,s,end*axle,radius,sport,type===3?7:5)
+    for(const end of sides)wheel(m,s,end*axle,radius,sport,[7,11,3].includes(type)?7:[8,9,10].includes(type)?6:5,vehicleTypes[type])
   }
   m.patch(paint,loop[0].map((_,j)=>loop.map(col=>col[j])),false,true)
   for(const s of sides){
+    if(type===6&&s<0)continue
     const panel=zs.filter(z=>s>0?z>=frontWindow:z<=backWindow)
     m.patch(paint,panel.map(z=>across.map(u=>bonnet(z,u))))
     if(m.far)continue
@@ -183,7 +184,7 @@ function chassis(m,type,sport,police,shape){
 function sideTrim(m,type,sport,police,s,shape){
   const [,belt,,,,,frontWindow]=cars[type]
   const {axle,arch,bottom,shoulders,lower,edge,sideX,sill}=shape
-  const gap=axle-arch-.048,divider=type===3?-.582:-.27
+  const gap=axle-arch-.048,divider=seam(type)
   const strip=(mat,points,halfWidth)=>m.patch(mat,points.map(([x,y,z])=>
     [[x+s*.005,y,z-halfWidth],[x+s*.005,y,z+halfWidth]]),s<0)
   // Sill kick-up and pressed character line below the handle recesses.
@@ -193,7 +194,7 @@ function sideTrim(m,type,sport,police,s,shape){
   })
   m.patch(diffuser,rocker,s>0)
   m.patch(sport?chrome:steel,rocker.map(row=>[row[2],[s*.951,row[2][1]+.012,row[2][2]]]),s>0)
-  for(const v of [divider,Math.min(gap,frontWindow-.358),...(type!==3?[-gap]:[])]){
+  for(const v of [divider,Math.min(gap,frontWindow-.358),...(!singleDoor(type)?[-gap]:[])]){
     const points=[.1,.205,.32,.475,.714,.844,.939,1].map(h=>{
       const sweep=v===divider?.068*h*(1-h):v<0?.078*(1-h)**3:-.059*(1-h)**3
       return edge(s,v+sweep,h)
@@ -202,7 +203,7 @@ function sideTrim(m,type,sport,police,s,shape){
     points.push([x*.48+rx*.52+s*.023,y*.35+ry*.65,z],[rx,ry,z])
     strip(black,points,.005)
   }
-  for(const z of [divider+.161,...(type!==3?[-gap+.149]:[])]){
+  for(const z of [divider+.161,...(!singleDoor(type)?[-gap+.149]:[])]){
     const h=.865,x=s*(sideX(z,h)+.004),y=lower(z)+(shoulders(z)-lower(z))*h
     m.oval(black,[[y-.024,.014,.074,z,x],[y,.023,.102,z,x],[y+.021,.016,.077,z,x]],6)
     m.bar(sport?paint:chrome,[x+s*.027,y+.012,z-.074],[x+s*.027,y+.012,z+.074],.015,6)
@@ -231,14 +232,14 @@ function sideTrim(m,type,sport,police,s,shape){
 
 function cabin(m,type,sport,police,driver,shape){
   const [,belt,roof,backWindow,rearPillar,frontPillar,frontWindow]=cars[type]
-  const roofColor=police?ivory:sport?gloss:paint
+  const roofColor=police||type===4||type===9?ivory:sport||type===7||type===11?gloss:paint
   const windows=m.far?m:(m.windows=new Model(true))
   const across=m.far?[-1,0,1]:[-1,-.936,-.823,-.54,0,.54,.823,.936,1]
   const up=m.far?[0,1]:[0,.074,.31,.672,.913,1]
   const mix=(a,b,t)=>a+(b-a)*t
   const cap=(t,u)=>{
     const rise=4*t*(1-t),bulge=1-u*u
-    const w=[.627,.659,.697,.624][type]+.035*rise
+    const w=vehicleTypes[type].shape.cap+.035*rise
     return [u*w,roof-.092+.041*rise+.051*bulge,mix(rearPillar,frontPillar,t)+.068*(2*t-1)*bulge]
   }
   // Windshield, side glazing and the roof share the same four curved edges.
@@ -254,17 +255,26 @@ function cabin(m,type,sport,police,driver,shape){
   const top=m.far?[0,.48,1]:[0,.076,.227,.5,.74,.931,1]
   m.patch(roofColor,top.map(t=>across.map(u=>cap(t,u))))
   for(const s of sides){
-    windows.patch(glass,up.map(h=>across.map(u=>pane(s,h,u))),s>0)
+    if(type===8&&s<0)m.patch(paint,up.map(h=>across.map(u=>pane(s,h,u))),false)
+    else if(type===8){
+      windows.patch(glass,[0,.11,.31,.49,.677].map(h=>across.map(u=>pane(s,h,u))),true)
+      m.patch(paint,[.677,.758,.917,1].map(h=>across.map(u=>pane(s,h,u))),true)
+    }
+    else windows.patch(glass,up.map(h=>across.map(u=>pane(s,h,u))),s>0)
     if(m.far){
-      windows.patch(glass,up.map(h=>[side(s,h,0),side(s,h,.5),side(s,h,1)]),s<0)
+      if(type===8){
+        m.patch(paint,up.map(h=>[side(s,h,0),side(s,h,.61)]),s<0)
+        windows.patch(glass,[0,.677].map(h=>[side(s,h,.61),side(s,h,1)]),s<0)
+        m.patch(paint,[.677,1].map(h=>[side(s,h,.61),side(s,h,1)]),s<0)
+      }else windows.patch(glass,up.map(h=>[side(s,h,0),side(s,h,.5),side(s,h,1)]),s<0)
       continue
     }
     // Division bars stay nearly upright as the roof tapers towards the rear.
     const division=h=>{
       const back=side(s,h,0)[2],front=side(s,h,1)[2]
-      return ((type===3?-.582:-.27)-.047*h-back)/(front-back)
+      return ((seam(type))-.047*h-back)/(front-back)
     }
-    const quarter=h=>[.132,.157,.096,.205][type]-.072*h+.031*h**7
+    const quarter=h=>vehicleTypes[type].shape.quarter-.072*h+.031*h**7
     const post=h=>.967-.029*(1-h)**5-.016*h**8
     const band=(path,c,from,to)=>{
       const rows=up.map(h=>[from(h),to(h)].map(u=>side(s,h,u)))
@@ -272,7 +282,17 @@ function cabin(m,type,sport,police,driver,shape){
     }
     band(m,paint,()=>0,h=>quarter(h)-.012)
     band(m,gloss,h=>quarter(h)-.012,quarter)
-    band(windows,glass,quarter,h=>division(h)-.023)
+    if(type===8){
+      band(m,paint,quarter,h=>division(h)-.023)
+      const h=(x,t)=>{const [u,y,z]=side(s,x,t);return [u+s*.015,y,z]}
+      m.patch(paint,[.677,.743,.89,1].map(x=>[h(x,division(x)),h(x,1)]),s<0)
+    }
+    else if(type===5||type===9||type===10){
+      const cut=h=>.257+.03*h
+      band(windows,glass,quarter,h=>cut(h)-.018)
+      band(m,type===9?paint:gloss,h=>cut(h)-.018,h=>cut(h)+.018)
+      band(windows,glass,h=>cut(h)+.018,h=>division(h)-.023)
+    }else band(windows,glass,quarter,h=>division(h)-.023)
     band(m,gloss,h=>division(h)-.023,h=>division(h)+.023)
     band(windows,glass,h=>division(h)+.023,post)
     band(m,gloss,post,h=>post(h)+.011)
@@ -281,6 +301,13 @@ function cabin(m,type,sport,police,driver,shape){
       const a=up.map(h=>side(s,h,e)),b=up.map(h=>pane(e?1:-1,h,s*.949))
       const seal=a.map((p,i)=>[p,b[i]].map(([x,y,z])=>[x+s*.004,y,z+(e?.005:-.005)]))
       m.patch(e?paint:roofColor,seal,e?s<0:s>0)
+    }
+    if(s<0&&(type===8||type===10)){
+      const stripe=up.map(h=>[-.011,.011].map(u=>{
+        const [x,y,z]=pane(-1,h,u)
+        return [x,y,z-.013]
+      }))
+      m.patch(gloss,stripe)
     }
     // Recessed dark weather strips with a bright lower sill.
     const rail=(h,t,d)=>{const [x,y,z]=side(s,h,t);return [x+s*.008,y+d,z]}
@@ -314,7 +341,7 @@ function cabin(m,type,sport,police,driver,shape){
     m.oval(black,[[belt+.141,.103,.047,-.35,x],[belt+.164,.132,.074,-.35,x],
       [belt+.266,.123,.058,-.363,x],[belt+.29,.084,.05,-.359,x]],8)
     m.box(diffuser,s*.784,belt-.177,(backWindow+frontWindow)/2,.087,.362,frontWindow-backWindow)
-    if(type!==3){
+    if(!singleDoor(type)&&type!==8&&type!==10){
       const pos=backWindow+.42
       m.oval(black,[[belt+.023,.137,.077,pos,x],[belt+.126,.132,.076,pos-.02,x],
         [belt+.153,.09,.056,pos-.029,x]],8)
@@ -322,7 +349,7 @@ function cabin(m,type,sport,police,driver,shape){
     const w0=pane(1,.035,s*.035),w1=pane(1,.061,s*.73)
     m.bar(black,w0,w1,.008,4)
   }
-  m.box(black,0,belt-.29,0,1.628,.065,2.45)
+  m.box(black,0,belt-.29,type===6?.19:0,1.628,.065,type===6?1.55:2.45)
   m.oval(diffuser,[[belt-.168,.842,.331,frontWindow-.37],[belt+.018,.839,.306,frontWindow-.387],
     [belt+.036,.72,.259,frontWindow-.401]],12)
   m.oval(black,[[belt+.028,.231,.157,.659,.385],[belt+.104,.178,.115,.65,.385],
@@ -468,11 +495,24 @@ function fittings(m,type,sport,police,shape){
 }
 
 export function car(police,seed,far,driver){
-  const type=police?0:seed%4,sport=!police&&seed===1
+  const type=police?0:vehicleType(seed),sport=!police&&seed===1
+  const spec=vehicleTypes[type]
+  const color=police?0x153661:sport?0x00939c:type>=4?enamel(spec.bodyType,seed):finishes[seed%finishes.length]
   return instantiate(police?'police':sport?'starter':'car'+type,far,m=>{
     const shape=coachwork(type)
-    chassis(m,type,sport,police,shape)
+    chassis(m,type,sport||type===7,police,shape)
     cabin(m,type,sport,police,driver,shape)
-    fittings(m,type,sport,police,shape)
-  },{paint:police?0x153661:sport?0x00939c:finishes[seed%finishes.length]},seed%16)
+    if(type<4)fittings(m,type,sport,police,shape)
+    else{
+      fascia(m,spec,shape)
+      dress(m,spec,shape)
+    }
+    const scale=spec.bodyWidth
+    if(scale!==1){
+      for(const model of [m,m.windows])if(model){
+        for(let i=0;i<model.positions.length;i+=3)model.positions[i]*=scale
+        for(const bone of model.bones)bone.x*=scale
+      }
+    }
+  },{paint:color},seed%16)
 }

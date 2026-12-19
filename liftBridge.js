@@ -1,7 +1,8 @@
 import * as T from 'three'
 import {Masonry} from './districtMesh.js'
-import {bridgeY} from './east.js'
-import {bridgeFloor} from './bridges.js'
+import {bridgeY,bridges,quayDeck} from './east.js'
+import {gateOffset,banks,railSections,armHinge,walkArm,roadArm} from './structures.js'
+import {bridgeFloor,buildRail,quayFencing} from './bridges.js'
 import {liftSite as b,liftAngle} from './harbour.js'
 import {reflectable} from './reflection.js'
 
@@ -72,6 +73,7 @@ function gateLamps(m,x,y,z,k,s,lenses){
 export function liftingBridge(scene,streets,material){
   const root=new T.Group()
   scene.add(root)
+  const rails=[]
   const leaves=[],arms=[],lamps=[],water=[]
   const mesh=(parent,m,shadow=false)=>{
     const object=new T.Mesh(m.finish(),material)
@@ -87,6 +89,20 @@ export function liftingBridge(scene,streets,material){
     root.add(group)
     return group
   }
+  function railBatch(bridge,leaf,parent){
+    const m=new Masonry().local(bridge.quay?{}:{x:bridge.x,z:bridge.z}),runs=[]
+    for(const section of bridge.panels??railSections)if(bridge===section.b&&(bridge.quay||section.leaf===leaf)){
+      const start=m.position.length/3
+      if(bridge.quay)quayFencing(m,section)
+      else buildRail(m,section)
+      runs.push({section,start,end:m.position.length/3,last:0})
+    }
+    const object=mesh(parent,m,true),pos=object.geometry.attributes.position
+    if(leaf)object.position.copy(parent.position).negate()
+    rails.push({bridge,object,pos,runs})
+  }
+  for(const q of bridges)railBatch(q,0,root)
+  const builtBanks=new Set()
   const frame=new Masonry(),lenses=Array.from({length:3},()=>new Masonry())
   const signals=[new Masonry(),new Masonry()]
   for(const k of sides){
@@ -99,16 +115,17 @@ export function liftingBridge(scene,streets,material){
     mesh(group,m,true)
     for(const part of streets.leaf(b,k))group.add(part)
     for(const part of group.children)part.position.set(-x,-y,-b.z)
+    railBatch(b,k,group)
     leaves.push({group,k})
     const gateX=b.x+k*b.gate,gateY=bridgeY(b,gateX)
     for(const s of sides){
-      const z=b.z+s*7.467
+      const z=b.z+s*gateOffset
       gateLamps(frame,gateX,gateY,z,k,s,lenses)
       for(const foot of [false,true]){
         const dir=foot?s:-s
-        const arm=pivot(gateX+(foot?.146:-.146),gateY+1.251,z)
+        const arm=pivot(gateX+(foot?.146:-.146),gateY+armHinge,z)
         const armModel=new Masonry()
-        gateArm(armModel,foot?4.57:7.415)
+        gateArm(armModel,foot?walkArm:roadArm)
         const boom=mesh(arm,armModel,true)
         if(dir<0)boom.rotation.y=PI
         arms.push({arm,dir})
@@ -135,6 +152,29 @@ export function liftingBridge(scene,streets,material){
     root.visible=d<Math.max(1380,q.range*4)
     if(!root.visible)return
     const close=d<q.range+169
+    for(const q0 of banks)if(!builtBanks.has(q0)&&hypot(focus.x-q0.x,focus.z-q0.z)<q.range+310){
+      railBatch(q0,0,root);builtBanks.add(q0)
+    }
+    for(const a of rails){
+      const {bridge,object,pos,runs}=a
+      object.visible=hypot(focus.x-bridge.x,focus.z-bridge.z)<q.range+bridge.deck+175
+      if(!object.visible||(!state.broken.size&&!a.original))continue
+      for(const run of runs){
+        const {id,side}=run.section,t=state.broken.get(id)||0
+        if(t===run.last)continue
+        run.last=t
+        const base=a.original??=pos.array.slice()
+        const angle=(1-(1-t)**3)*2.99
+        for(let i=run.start;i<run.end;i++){
+          const x=base[i*3],z=base[i*3+2]
+          const y=bridge.quay?(quayDeck(x,z,0)??0):bridgeY(bridge,x)+.064,v=base[i*3+1]-y
+          if(bridge.quay)pos.setX(i,x+run.section.nx*sin(angle)*v)
+          pos.setY(i,y+cos(angle)*v)
+          pos.setZ(i,z+(run.section.nz??side)*sin(angle)*v)
+        }
+        pos.needsUpdate=true
+      }
+    }
     if(state.lift!==last){
       for(const {group,k} of leaves)group.rotation.z=-k*state.lift*liftAngle
       last=state.lift

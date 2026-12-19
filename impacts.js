@@ -1,18 +1,12 @@
-import {crossing} from './east.js'
+import {structureHit,yieldRailing,pierPost} from './structures.js'
 import {nearHull} from './marine.js'
 // Metres, kilograms and seconds. Local +Z is forward and +X is left.
-// Lengths follow the four body shapes in actors.js.
+import {profile} from './vehicleSpecs.js'
+export {profile}
+// Lengths follow the physical chassis in actors.js.
 const {abs,sin,cos,min,max,hypot,exp}=Math
 const clamp=(v,lo,hi)=>min(hi,max(lo,v))
-const shapes=[
-  {mass:1480,length:2.23,base:2.84,power:6.5,grip:9.85,roll:.011,steer:.59},
-  {mass:1150,length:2.01,base:2.56,power:5.55,grip:9.4,roll:.014,steer:.625},
-  {mass:1920,length:2.24,base:2.85,power:5.2,grip:8.9,roll:.019,steer:.55},
-  {mass:1360,length:2.25,base:2.86,power:8.15,grip:10.8,roll:.008,steer:.56}
-]
-const tractor={mass:5230,length:2.55,width:1.395,base:2.66,power:3.84,grip:7.42,roll:.019,steer:.765,field:true}
-export const profile=c=>c?.kind==='tractor'?tractor:shapes[c?.kind==='police'?0:(c?.seed||0)%4]
-const halfWidth=c=>c?.kind==='tractor'?tractor.width:.975
+const halfWidth=c=>profile(c).width
 
 export function velocity(a,yaw=a.yaw) {
   const s=sin(yaw), c=cos(yaw), v=a.speed||0, u=a.slip||0
@@ -28,19 +22,17 @@ export function localize(a,v) {
 function solid(w,x,z,boats,vehicle,harbour) {
   if(!boats){
     const width=halfWidth(vehicle)
-    // A physical beach is driveable. Retain the abutments and the vertical
-    // quay walls as hard surfaces, including the raised road over a channel.
-    const coast=w.shore(x,z)<1&&!w.drivable?.(x,z,.04)
-    // The vertical rails guard the bridge deck. Underneath, the fairway
-    // remains open to motorboats and swimmers.
-    if(crossing(x,z,width)&&!crossing(x,z,-width-.29)&&w.shore(x,z)<1)return true
-    if(coast){
-      if(w.pier?.(x,z,width)||w.marineObstacle?.(x,z,width,false))return true
-      if(!harbour?.contacts)for(const q of harbour?.vessels||[])if(nearHull(q,x,z,width))return true
-      if(!harbour?.contacts)for(const a of harbour?.boats||[])if(hypot(x-a.x,z-a.z)<width+1.3)return true
+    const base=vehicle?.air?.y??vehicle?.hydro?.y??vehicle?.roadY
+    if(structureHit(w,harbour?.bridge,x,z,width,base,profile(vehicle).height||1.63))return true
+    // A road vehicle can drive across a landing, then continue over the
+    // edge. Only its piles and walls below the deck can stop a sunk body.
+    if(base<.88&&w.shore(x,z)<0){
+      if(pierPost(w,x,z,width,base,true)||w.marineObstacle?.(x,z,width,false))return true
       return false
     }
-    return harbour?.blocked(x,z,width)||w.solid(x,z,width) ||w.obstacle?.(x,z,width-.045)
+    if(w.solid(x,z,width))return true
+    if(base!==undefined&&w.propTop)return base<w.propTop(x,z,width-.045)
+    return !!w.obstacle?.(x,z,width-.045)
   }
   if(harbour&&!harbour.contacts)for(const vessel of harbour.vessels)if(nearHull(vessel,x,z,1.3))return true
   if(w.shore(x,z)>(harbour?-.31:-1.1)||w.pier(x,z,1.26)||w.marineObstacle?.(x,z,1.26,!harbour))return true
@@ -72,6 +64,8 @@ export function moveHull(w,a,v,dt,boats=null,harbour=null){
   for(let i=0;i<steps;i++){
     let left=dt/steps
     for(let pass=0;pass<3&&left>1e-6;pass++){
+      if(!boats&&harbour?.bridge?.broken)
+        severity=max(severity,yieldRailing(harbour.bridge,a,v,profile(vehicle).mass,length,width,left))
       const dx=v.vx*left,dz=v.vz*left,da=v.spin*left
       const blocked=t=>wall(w,a.x+dx*t,a.z+dz*t,a.yaw+da*t,length,boats,vehicle,harbour)
       let end=blocked(1)
@@ -120,13 +114,24 @@ export function recoverCar(sim,c,dt){
   c.hit=max(0,(c.hit||0)-dt*2.6)
   const v=c.impact
   if(!v)return false
+  const airborne=sim.ballistics?.(c,dt)
   const impact=moveHull(sim.world,c,v,dt,null,sim.harbour)
   if(impact>2)recordHit(c,impact)
   const speed=hypot(v.vx,v.vz)
-  const drag=max(0,1-(c.parked?6.9:5.3)*dt/max(speed,.001))*exp(-dt*.42)
-  v.vx*=drag;v.vz*=drag;v.spin*=exp(-3.1*dt)
+  const drag=c.air?1:max(0,1-(c.parked?6.9:5.3)*dt/max(speed,.001))*exp(-dt*.42)
+  v.vx*=drag;v.vz*=drag;if(!c.air)v.spin*=exp(-3.1*dt)
   v.t+=dt
   c.speed=v.vx*sin(c.yaw)+v.vz*cos(c.yaw)
+  if(airborne){
+    airborne()
+    if(c.air)return true
+    if(c.hydro){
+      localize(c,v)
+      c.parked=true;c.occupied=c.siren=false;c.impact=null
+      sim.adrift.add(c)
+      return true
+    }
+  }
   if(hypot(v.vx,v.vz)<.15&&abs(v.spin)<.09){
     c.speed=0;c.impact=null;c.braking=false
     if(!c.parked&&!c.officer)sim.remapCar(c)
@@ -222,6 +227,10 @@ function setMotion(p,a,v,person,strength,source){
 }
 
 function resolvePair(sim,p,a,b,person){
+  if(a.air||a.vehicle?.air||b.air||b.vehicle?.air){
+    const y=obj=>(obj.vehicle||obj).air?.y??obj.y??sim.world.height(obj.x,obj.z)
+    if(abs(y(a)-y(b))>1.67)return false
+  }
   const A=profile(a.vehicle||a), B=person?null:profile(b)
   const wa=halfWidth(a.vehicle||a),wb=halfWidth(b)
   const hit=person?personContact(a,b,A.length,wa):rectangles(a,b,A.length,B.length,wa,wb)
@@ -278,11 +287,11 @@ export function resolveContacts(sim,p){
   const pairs=[]
   for(let i=0;i<cars.length;i++){
     const a=cars[i]
-    if((driving||foot)&&abs(p.x-a.x)<5.9&&abs(p.z-a.z)<5.9)
+    if((driving||foot)&&abs(p.x-a.x)<6.41&&abs(p.z-a.z)<6.41)
       pairs.push(foot?[a,p,true]:[p,a,false])
-    for(let j=i+1;j<cars.length&&cars[j].x-a.x<5.9;j++){
+    for(let j=i+1;j<cars.length&&cars[j].x-a.x<6.41;j++){
       const b=cars[j]
-      if(abs(a.z-b.z)<5.9&&(!a.parked||!b.parked||a.impact||b.impact))pairs.push([a,b,false])
+      if(abs(a.z-b.z)<6.41&&(!a.parked||!b.parked||a.impact||b.impact))pairs.push([a,b,false])
     }
   }
   for(const b of sim.people){

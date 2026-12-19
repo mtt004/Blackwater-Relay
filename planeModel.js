@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {Kit,group,side,ink,alum,coal,ivory,brass,lagoon,screen,lettering,tau} from './transitKit.js'
+import {structuralParts,attached} from './airStructure.js'
 import {headingText} from './aerodynamics.js'
 const {sin,cos,max,min,PI,hypot,sqrt,abs}=Math
 const white=0xf9f7f1,navy=0x133349,petrol=0x006769,chrome=0xb8c0c4,black=0x15191e,rubber=0x171a21,glass=0x3b5e6d
@@ -24,7 +25,7 @@ function shell(k,rings,material,count,paint,low=0,high=tau,flip=false){
       [t0*.51,a[0]*.41,t1*.51,b[0]*.41],[norm(j-1,t0),norm(j-1,t1),norm(j,t1),norm(j,t0)])
   }
 }
-function body(k,p,close){
+function body(k,p,close,radome){
   const [primary,accent,belt]=colors(p)
   const cylinder=(z,w=1.138,h=1.209,y=0,x=0)=>[z,w,h,y,x]
   const rear=[cylinder(-8.43,.06,.09,.79),cylinder(-8.08,.205,.242,.688),cylinder(-7.12,.476,.522,.523),
@@ -41,7 +42,8 @@ function body(k,p,close){
   const barrel=[cylinder(-3.92),cylinder(4.16)]
   if(!close){
     shell(k,barrel,'paint',segments,livery)
-    shell(k,nose,'paint',segments,(t,z)=>z>4.4&&z<6&&sin(t)>.23&&sin(t)<.83?glass:livery(t,z))
+    shell(radome,nose.slice(3),'paint',segments,livery)
+    shell(k,nose.slice(0,4),'paint',segments,(t,z)=>z>4.4&&z<6&&sin(t)>.23&&sin(t)<.83?glass:livery(t,z))
     for(const s of side)for(let j=0;j<9;j++)k.box(ink,s*1.131,.203,-3.32+j*.872,.025,.49,.409)
     return
   }
@@ -92,7 +94,7 @@ function body(k,p,close){
     for(let j=1;j<4;j++)for(const t of [.177,.961])
       k.pipe(white,ell(nose[j-1],a+s*t),ell(nose[j],a+s*t),.045,'paint')
     k.pipe(black,[s*.75,-.034,6.148],[s*.194,.044,6.17],.021)
-    k.pipe(alum,[s*.566,-.42,7.1],[s*.609,-.408,7.51],.018,'metal')
+    radome.pipe(alum,[s*.566,-.42,7.1],[s*.609,-.408,7.51],.018,'metal')
   }
   // Sloping centre windshield with a central post and a glare shield.
   for(const s of side){
@@ -100,9 +102,9 @@ function body(k,p,close){
     k.pipe(white,[s*.813,-.082,6.113],[s*.564,.732,5.482],.037,'paint')
   }
   k.pipe(navy,[0,-.053,6.244],[0,.86,5.425],.041)
-  shell(k,nose.slice(3),'skin',segments,livery,PI-.187,tau+.187)
+  shell(radome,nose.slice(3),'skin',segments,livery,PI-.187,tau+.187)
   const front=nose.slice(3).map((q,i)=>i===0?cylinder(6.12,.828,.13,-.22):q)
-  shell(k,front,'skin',22,livery,.187,PI-.187)
+  shell(radome,front,'skin',22,livery,.187,PI-.187)
   k.box(0x263541,0,-.056,5.78,1.6,.21,.77)
   k.box(0xb9c3c4,0,1.277,2.65,.034,.259,.182,'metal',0,0,-.26)
   k.box(0xf4efe9,0,1.38,-2.46,.038,.426,.289,'paint',0,0,-.37)
@@ -114,7 +116,8 @@ function body(k,p,close){
   k.text('EXIT    ←',0,.738,-3.94,.721,.139,0,'#fff8ed','#b42519',48)
 }
 
-function surfaces(k,p,r,close){
+function surfaces(p,r,close){
+  const fin=r.kit.fin
   const [primary,accent]=colors(p)
   const chord=(s,u,t,top)=>{
     // Tapered 14 percent section, dihedral, slight washout at the tip.
@@ -124,6 +127,7 @@ function surfaces(k,p,r,close){
     return [u*s,1.024+f*.369+length*(camber+top*dz+f*.021*t),1.756-f*.723-length*t]
   }
   for(const s of side){
+    const wing=r.parts['wing'+s],k=r.kit['wing'+s],aft=r.kit['tail'+s]
     const strips=close?[.016,.9,1.1,2.745,3.83,4.96,5.8,6.57,7.62,8.65,9.35,9.7]:[0,3.5,6.55,9.7]
     for(const z of side)for(let j=1;j<strips.length;j++){
       const A=strips[j-1],B=strips[j]
@@ -135,9 +139,9 @@ function surfaces(k,p,r,close){
         k.quad(chord(s,A,a,z),chord(s,A,b,z),chord(s,B,b,z),chord(s,B,a,z),c,'skin')
       }
     }
-    const root=group(r.root)
+    const root=group(wing)
     r.flaps.push(root)
-    for(const [start,end,node] of [[1.1,6.57,root],[6.57,9.35,group(r.root)]]){
+    for(const [start,end,node] of [[1.1,6.57,root],[6.57,9.35,group(wing)]]){
       const hinge=chord(s,start,.744,0)
       node.position.set(...hinge)
       if(node!==root)r.ailerons.push(node)
@@ -150,14 +154,14 @@ function surfaces(k,p,r,close){
     }
     k.quad([s*9.34,1.419,1.052],[s*9.7,1.39,-.23],[s*9.799,2.21,-.33],[s*9.66,2.24,.296],primary,'paint')
     k.pipe(s===1?0xff2720:0x28e89c,[s*9.656,1.477,.429],[s*9.695,1.469,1.039],.045,'lamp',7)
-    k.pipe(0xeeedec,[s*.397,1.073,-6.56],[s*3.47,1.349,-7.27],.052,'metal',6)
+    aft.pipe(0xeeedec,[s*.397,1.073,-6.56],[s*3.47,1.349,-7.27],.052,'metal',6)
     const tail=(x,y,z)=>[s*x,y,z]
-    for(const y of [.941,1.049])k.quad(tail(.15,y,-6.13),tail(.15,y,-7.947),tail(3.541,y+.29,-8.04),tail(3.541,y+.29,-7.26),white,'skin')
-    k.quad(tail(.03,1.005,-6.135),tail(3.54,1.273,-7.23),tail(3.54,1.24,-7.905),tail(.03,1.05,-7.905),alum,'paint')
-    k.quad(tail(.113,.763,-5.232),tail(.108,.775,-8.231),tail(.055,4.18,-8.446),tail(.046,4.134,-7.191),primary,'paint')
-    k.quad(tail(.132,1.217,-5.604),tail(.132,1.247,-6.372),tail(.061,3.56,-8.375),tail(.057,3.834,-8.368),accent,'paint')
-    k.text('A',s*.121,2.85,-7.427,.971,1.398,s*PI/2,null,'#fff5de',53)
-    k.pipe(brass,tail(.1,1.136,-5.47),tail(.038,4.139,-7.192),.047,'paint')
+    for(const y of [.941,1.049])aft.quad(tail(.15,y,-6.13),tail(.15,y,-7.947),tail(3.541,y+.29,-8.04),tail(3.541,y+.29,-7.26),white,'skin')
+    aft.quad(tail(.03,1.005,-6.135),tail(3.54,1.273,-7.23),tail(3.54,1.24,-7.905),tail(.03,1.05,-7.905),alum,'paint')
+    fin.quad(tail(.113,.763,-5.232),tail(.108,.775,-8.231),tail(.055,4.18,-8.446),tail(.046,4.134,-7.191),primary,'paint')
+    fin.quad(tail(.132,1.217,-5.604),tail(.132,1.247,-6.372),tail(.061,3.56,-8.375),tail(.057,3.834,-8.368),accent,'paint')
+    fin.text('A',s*.121,2.85,-7.427,.971,1.398,s*PI/2,null,'#fff5de',53)
+    fin.pipe(brass,tail(.1,1.136,-5.47),tail(.038,4.139,-7.192),.047,'paint')
     if(close){
       for(const u of [2.15,4.203,6.37,8.82]){
         const [x,y,z]=chord(s,u,.716,-1)
@@ -166,17 +170,18 @@ function surfaces(k,p,r,close){
       k.text(p.registration,s*6.83,1.482,.537,3.32,.646,s>0?0:PI,null,'#243748',48,-PI/2)
     }
   }
-  r.rudder=group(r.root,0,1.05,-7.957)
+  r.rudder=group(r.parts.fin,0,1.05,-7.957)
   const rudder=new Kit(r.rudder)
   rudder.quad([0,0,0],[0,0,-.64],[0,3.105,-.709],[0,3.129,-.302],primary,'paint')
   rudder.finish()
-  k.box(white,0,4.12,-7.831,.137,.108,1.312,'paint')
-  k.post(0xff4f40,0,4.21,-7.743,.071,.136,'lamp')
+  fin.box(white,0,4.12,-7.831,.137,.108,1.312,'paint')
+  fin.post(0xff4f40,0,4.21,-7.743,.071,.136,'lamp')
 }
 function topPaint(side){return side>0?0xf3f4f3:0xc4cbd2}
-function engines(k,p,r,close){
+function engines(p,r,close){
   const [primary,accent]=colors(p)
   for(const s of side){
+    const k=r.kit['engine'+s],hub=r.parts['prop'+s]
     const x=s*3.427,b=.583
     const ring=(z,r1,r2=r1,y=b)=>[z,r1,r2,y,x]
     shell(k,[ring(-1.983,.057),ring(-1.53,.239,.271,.751),ring(-.316,.487,.649),ring(1.432,.581,.678),
@@ -184,8 +189,8 @@ function engines(k,p,r,close){
     k.pipe(coal,at(x,b,2.774),at(x,b,2.853),.379,'paint',16)
     k.pipe(black,at(x,b-.317,2.548),at(x,b-.317,2.79),.202,'solid',12)
     const spinner=[ring(2.812,.216),ring(3.04,.193),ring(3.208,.147),ring(3.344,.079),ring(3.39,.001)]
-    shell(k,spinner,'metal',18,chrome)
-    const blades=group(r.root,x,b,3.041)
+    shell(r.kit['prop'+s],spinner,'metal',18,chrome)
+    const blades=group(hub,x,b,3.041)
     r.props.push(blades)
     const prop=new Kit(blades)
     for(let j=0;j<5;j++){
@@ -199,7 +204,7 @@ function engines(k,p,r,close){
     const disk=new T.Mesh(new T.RingGeometry(.167,1.282,42),new T.MeshBasicMaterial({
       color:0x152636,side:T.DoubleSide,transparent:true,opacity:.115,depthWrite:false}))
     disk.material.userData.unique=true;disk.userData.infrastructure=true
-    disk.position.set(x,b,3.042);r.root.add(disk);r.disks.push(disk)
+    disk.position.set(x,b,3.042);hub.add(disk);r.disks.push(disk)
     if(close){
       for(const q of side){
         const pipe=at(x+q*.503,.806,.201),tip=at(x+q*.671,.88,-.562)
@@ -212,10 +217,12 @@ function engines(k,p,r,close){
     }
   }
 }
-function landingGear(k,r,close){
+function landingGear(r,close){
   for(const s of [-1,0,1]){
     const front=!s,x=s*3.427,z=front?4.931:-.82,top=front?-.789:.184,radius=front?.263:.367
-    const hinge=group(r.root,x,top,z)
+    const id=front?'noseGear':'gear'+s,k=front?r.kit.hull:r.kit['engine'+s]
+    const hinge=group(r.parts[id],x,top,z)
+    hinge.userData={top,id}
     const strut=new Kit(hinge),h=-1.93+radius-top
     r.gear.push(hinge)
     strut.pipe(chrome,[0,0,0],[0,h,0],.081,'metal',10)
@@ -330,29 +337,115 @@ function instruments(r,p,time){
   }
   map.needsUpdate=true
 }
+const inverseRoot=new T.Quaternion(),delta=new T.Vector3()
+function fractureFaces(r){
+  // Fracture faces sit inside the joints until the adjoining section parts.
+  const seam=(id,point,axis,radius,length)=>{
+    const e=r.parts[id],k=new Kit(group(e))
+    const [x,y,z]=point,[dx,dy,dz]=axis
+    const at=d=>[x+d*dx,y+d*dy,z+d*dz]
+    k.pipe(0x383a38,at(-.026),at(.026),radius,'solid',16)
+    k.pipe(0x6b6a65,at(-.032),at(.035),radius*.71,'solid',10)
+    for(let n=0;n<13;n++){
+      const a=tau*n/13,w=sin(a)*radius*.836,v=cos(a)*radius*.84
+      const edge=d=>[x+dx*d+dz*w+dy*v,y+dy*d+dx*w+dz*v,z+dz*d+dx*v+dy*w]
+      k.pipe(n%3?0xb1ac9e:0x654938,edge(0),edge(length*(.64+sin(n*8)*.35)),.024,'solid',4,.011)
+    }
+    const node=k.finish()
+    node.visible=false
+    return node
+  }
+  r.cuts=[]
+  function join(id,root,point,dir,radius,length){
+    r.cuts.push({id,before:seam(root,point,dir,radius,length),
+      after:seam(id,point,dir.map(a=>-a),radius,length)})
+  }
+  join('nose','hull',[0,-.304,6.12],[0,0,1],.636,.285)
+  join('fin','hull',[0,1.186,-7.17],[0,1,0],.119,.18)
+  for(const s of side){
+    join('wing'+s,'hull',[s*.69,1.012,.702],[s,0,0],.194,.31)
+    join('engine'+s,'wing'+s,[3.427*s,1.094,1.053],[0,-1,0],.38,.198)
+    join('tail'+s,'hull',[s*.22,1.026,-7.127],[s,0,0],.112,.163)
+  }
+}
+function crushed(e,part){
+  if(!e.crush||e.crush===part.userData.crush)return
+  part.userData.crush=e.crush
+  const {point,normal,depth,range}=e.crush
+  for(const mesh of part.children){
+    if(!mesh.isMesh||mesh.material.transparent)continue
+    const {position:pos,color}=mesh.geometry.attributes
+    if(!color||mesh.material.isMeshBasicMaterial)continue
+    const orig=mesh.userData.intact??={positions:pos.array.slice(),colors:color.array.slice()}
+    for(let i=0;i<pos.count;i++){
+      const j=i*3,a=orig.positions[j],b=orig.positions[j+1],c=orig.positions[j+2]
+      const d=(a-point.x)**2+(b-point.y)**2+(c-point.z)**2
+      const dent=max(0,1-d/(range*range)),ripples=.85+.15*sin(a*58+b*32+c*27)
+      const amount=depth*dent*dent*ripples
+      const soot=1-dent*min(.74,depth*2.1)
+      pos.setXYZ(i,a+amount*normal.x,b+amount*normal.y,c+amount*normal.z)
+      color.setXYZ(i,orig.colors[j]*soot,orig.colors[j+1]*soot,orig.colors[j+2]*soot)
+    }
+    pos.needsUpdate=true;color.needsUpdate=true
+    mesh.geometry.computeVertexNormals()
+  }
+}
 export function aircraftModel(p,close=true){
-  const root=group(),k=new Kit(root)
-  const r={root,close,props:[],disks:[],flaps:[],ailerons:[],gear:[],wheels:[]}
+  const root=group()
+  const r={root,close,parts:{},kit:{},props:[],disks:[],flaps:[],ailerons:[],gear:[],wheels:[]}
   root.name=p.registration
-  body(k,p,close);surfaces(k,p,r,close);engines(k,p,r,close);landingGear(k,r,close)
+  for(const spec of structuralParts){
+    const part=group(root)
+    part.name=spec.id
+    r.parts[spec.id]=part
+    r.kit[spec.id]=new Kit(part)
+  }
+  const k=r.kit.hull
+  body(k,p,close,r.kit.nose);surfaces(p,r,close);engines(p,r,close);landingGear(r,close)
   if(close)cabin(k,p,r)
-  k.finish()
+  for(const section of Object.values(r.kit))section.finish()
+  delete r.kit
   return r
 }
 export function poseAircraft(r,p,time,cockpit=false){
-  r.root.position.set(p.x,p.y-p.shock,p.z)
-  r.root.rotation.set(-p.pitch,p.yaw,-p.bank,'YXZ')
-  for(const prop of r.props)prop.rotation.z=p.rotation
-  for(const disk of r.disks)disk.visible=p.rpm>.19
-  for(const wing of r.flaps)wing.rotation.x=-p.flaps*.587
-  for(const [i,node] of r.ailerons.entries())node.rotation.x=(i?1:-1)*p.aileron*.27
-  r.rudder.rotation.y=p.rudder*.4
-  for(const gear of r.gear){
-    gear.rotation.x=(1-p.gear)*1.58;gear.visible=p.gear>.05
+  const root=r.root
+  root.position.set(p.x,p.y,p.z)
+  if(p.frame)root.quaternion.copy(p.frame.q)
+  else root.rotation.set(-p.pitch,p.yaw,-p.bank,'YXZ')
+  inverseRoot.copy(root.quaternion).invert()
+  if(p.lost&&!r.cuts&&r.close)fractureFaces(r)
+  if(r.cuts)for(const seam of r.cuts)seam.before.visible=seam.after.visible=!!p.parts?.[seam.id]?.separated
+  for(const {id} of structuralParts){
+    const e=p.parts?.[id],body=e?.body,node=r.parts[id]
+    if(body&&body!==p.frame){
+      node.position.copy(delta.subVectors(body.origin,root.position)).applyQuaternion(inverseRoot)
+      node.quaternion.multiplyQuaternions(inverseRoot,body.q)
+    }else{
+      node.position.set(0,0,0);node.quaternion.identity()
+    }
+    if(e&&r.close)crushed(e,node)
   }
-  for(const [i,w] of r.wheels.entries())w.rotation.set(p.travel/(i===1?.263:.367),i===1?p.steering:0,0,'YXZ')
+  for(const [i,prop] of r.props.entries()){
+    const id='prop'+side[i],e=p.parts?.[id]
+    prop.rotation.z=e?.bladeAngle??p.rotation
+    r.disks[i].visible=(e?.rpm??p.rpm)>.31
+    prop.visible=(e?.rpm??p.rpm)<.64
+  }
+  for(const [i,wing] of r.flaps.entries())if(attached(p,'wing'+side[i])){
+    wing.rotation.x=-p.flaps*.587
+    r.ailerons[i].rotation.x=(i?1:-1)*p.aileron*.27
+  }
+  if(attached(p,'fin'))r.rudder.rotation.y=p.rudder*.4
+  for(const [i,gear] of r.gear.entries()){
+    const {id,top}=gear.userData,e=p.parts?.[id],on=attached(p,id)
+    gear.rotation.x=on?(1-p.gear)*1.58:0
+    gear.visible=!on||p.gear>.05
+    gear.position.y=top+(on&&e?(e.stroke-.094)*p.gear:0)
+    r.wheels[i].rotation.set(e?.rotation||0,i===1&&on?p.steering:0,0,'YXZ')
+  }
   if(r.close){
-    r.stairs.visible=p.door>.025;r.stairs.scale.x=max(.025,p.door);r.stairs.scale.y=max(.025,p.door)
+    r.stairs.visible=p.door>.025&&!p.failed&&!p.ditch
+    r.stairs.scale.x=max(.025,p.door);r.stairs.scale.y=max(.025,p.door)
     r.door.visible=p.door<.99;r.door.position.z=-3.42-.94*p.door
     if(cockpit)instruments(r,p,time)
   }

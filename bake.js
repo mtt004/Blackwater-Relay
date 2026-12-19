@@ -9,6 +9,7 @@ import {sources} from './assets.js'
 import {gzipSync} from 'node:zlib'
 import {coastline} from './water.js'
 import {makeWorld} from './world.js'
+import {vehicleTypes} from './vehicleSpecs.js'
 import {createActor,createDistantActor} from './actors.js'
 import {actorLibrary} from './actorModel.js'
 
@@ -99,7 +100,7 @@ async function prepare(images){
 export async function artwork(){
   for(let seed=0;seed<14;seed++)createActor('ped',seed)
   for(const kind of ['player','officer'])createActor(kind)
-  for(const kind of ['car','police','boat','tractor'])for(const seed of kind==='car'?[1,4,5,6,7]:[1]){
+  for(const kind of ['car','police','boat','tractor'])for(const seed of kind==='car'?[...vehicleTypes.keys(),vehicleTypes.length+1]:[1]){
     createActor(kind,seed);createDistantActor(kind,seed)
   }
   const images={impulses:gzipSync(responses()).toString('base64'),models:gzipSync(actorLibrary()).toString('base64'),coast:gzipSync(coastline(makeWorld()).map.image.data).toString('base64')}

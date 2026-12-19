@@ -1,3 +1,4 @@
+import {pierPost} from './structures.js'
 import {swimFloor} from './diveSites.js'
 import {waveHeight,current,seabed,dryDeck,floodContact,waterDrag} from './ocean.js'
 import {nearHull,dockAt,localPoint,worldPoint} from './marine.js'
@@ -8,7 +9,8 @@ const clamp=(n,l=0,h=1)=>min(h,max(l,n))
 const tau=2*PI
 export function waterOpen(g,x,z,boat,moving=false){
   const w=g.world,h=g.sim.harbour
-  if(w.pier?.(x,z,.37)||w.marineObstacle?.(x,z,.35,false))return false
+  if(pierPost(w,x,z,.28,g.p?.swim?.head??0,true))return false
+  if(w.marineObstacle?.(x,z,.35,false)&&!dockAt(x,z,.35))return false
   if(w.shore(x,z)>.46)return false
   if(moving&&h.contacts)return true
   for(const q of h.vessels)if(nearHull(q,x,z,.62))return false
@@ -19,14 +21,15 @@ export function waterOpen(g,x,z,boat,moving=false){
   }
   return true
 }
-export function waterEntry(g,x,z,splash=false){
+export function waterEntry(g,x,z,splash=false,entry){
   const p=g.p
   if(p.vehicle)g.release()
   g.jump=g.vy=0
   const surface=waveHeight(x,z,g.sim.time,g.wetness,g.sim.water)
   const dive={breath:1,effort:1,head:surface+(splash?.28:.125),surface,
-    vertical:splash?-2.24:0,stroke:0,depth:0,submerged:false,flow:{},pitch:0}
-  Object.assign(p,{x,z,vehicle:null,deck:null,cabin:false,upper:false,mode:'swim',speed:0,
+    vertical:entry?entry.vy*.51:splash?-2.24:0,
+    entrySpeed:entry?-entry.vy:0,pushX:entry?g.vx*.81:0,pushZ:entry?g.vz*.81:0,stroke:0,depth:0,submerged:false,flow:{},pitch:0}
+  Object.assign(p,{x,z,air:null,vehicle:null,deck:null,cabin:false,upper:false,mode:'swim',speed:0,
     slip:0,spin:0,impact:null,swim:dive,y:dive.head-1.537})
   g.toast('Swim   ·   Shift sprint   ·   X dive   ·   Space surface   ·   E board',4.3)
 }
@@ -82,7 +85,7 @@ export function walkWater(g){
   const {p,world:w}=g
   if(p.deck||p.inside||dryDeck(w,p.x,p.z)||dockAt(p.x,p.z)){p.wading=0;return}
   const d=w.shore(p.x,p.z)
-  if(d>2){p.wading=0;return}
+  if(d>2||d>=0&&w.height(p.x,p.z)>.43){p.wading=0;return}
   const depth=waveHeight(p.x,p.z,g.sim.time,g.wetness,g.sim.water)-seabed(p.x,p.z,d)
   if(depth>.88&&g.jump<.12){
     waterEntry(g,p.x,p.z,p.speed>3.4)
@@ -114,7 +117,7 @@ export function swimStep(g,dt,forward,right){
   a.vx=g.vx+=a.pushX
   a.vz=g.vz+=a.pushZ
   const open=(x,z)=>{
-    if(w.shore(x,z)>-2.5&&!crossing(x,z)&&!w.blocked(x,z,.32)&&!w.obstacle?.(x,z,.34)){
+    if(w.shore(x,z)>-2.5&&!crossing(x,z)&&!w.pier?.(x,z)&&!w.blocked(x,z,.32)&&!w.obstacle?.(x,z,.34)){
       if(w.height(x,z)>.27)return false
     }
     if(!waterOpen(g,x,z,null,true))return false
@@ -126,7 +129,7 @@ export function swimStep(g,dt,forward,right){
   if(open(p.x,z))p.z=z
   const surface=a.surface=waveHeight(p.x,p.z,t,g.wetness,g.sim.water)
   const ground=swimFloor(p.x,p.z)
-  if(ground>-.507&&!crossing(p.x,p.z)&&!w.pier(p.x,p.z)){
+  if(ground>-.507&&!crossing(p.x,p.z)&&!w.pier(p.x,p.z)&&!dockAt(p.x,p.z)){
     climb(g,p.x,p.z)
     p.wading=.52
     return

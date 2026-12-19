@@ -1,3 +1,4 @@
+import {displaceAircraft} from './airWater.js'
 import * as T from 'three'
 import {SolidPose} from './wetGeometry.js'
 import {createActor,animateActor} from './actors.js'
@@ -101,7 +102,7 @@ export class WaterBodies{
     const distance=max(abs(a.x-p.x),abs(a.z-p.z))
     if(distance>this.range)return
     if(!a.hydro&&!a.afloat&&world.shore(a.x,a.z)>4.8)return
-    const h=a.afloat&&!a.occupied?floatingPose(a,sim.time,game.wetness,sim.water):a.hydro
+    const h=a.afloat&&!a.occupied?floatingPose(a,sim.time,game.wetness,sim.water):a.hydro??(a===p?undefined:a.air)
     const y=h?.y??(a===p?game.ground(p)+game.jump:a.y??floorAt(world,a.x,a.z).y)
     if(y>1.42||y< -6)return
     let model=this.models.get(a)
@@ -183,7 +184,8 @@ export class WaterBodies{
     }
     const close=this.world.shore?.(p.x,p.z)??-1
     if(close<this.range+8){
-      if(p.kind&&!p.vehicle&&!p.deck&&!p.inside)this.entity(p,game,dt)
+      displaceAircraft(this,game.transport?.aviation)
+      if(p.kind&&p.mode!=='plane'&&!p.vehicle&&!p.deck&&!p.inside)this.entity(p,game,dt)
       for(const list of [game.boats,sim.cars,sim.people,game.adrift])if(list)
         for(const a of list)this.entity(a,game,dt)
     }

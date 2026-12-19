@@ -1,5 +1,5 @@
-import {terminals,station} from './marine.js'
-import {bridgeY,riverX,halfChannel,crossing,quayDeck} from './east.js'
+import {railOffset} from './structures.js'
+import {bridgeY,riverX,halfChannel,quayDeck} from './east.js'
 import {height} from './world.js'
 const {sin,cos,PI,min,max,ceil,abs}=Math
 const green=0x284e50,patina=0x406f6b,trim=0xdeb981,stone=0xd4c0a0,ivory=0xede4ce
@@ -16,27 +16,32 @@ export function embankment(m,b,lod){
     for(let u=b.start;u<b.end;u+=3.5){
       const v=min(u+3.5,b.end),A=side>0?u:v,B=side>0?v:u
       const a=point(A,-.25),c=point(B,-.25)
-      const crossingHere=crossing(a[0],(u+v)*.5,1.89)
       m.quad([a[0],-3.1,A],[c[0],-3.1,B],c,a,0x837969,21,1,2)
       m.quad(a,c,point(B,8),point(A,8),0xb3ac9f,21,1,2)
-      if(crossingHere||side<0&&terminals.some(t=>abs(t.z-(u+v)*.5)<3.87)||side>0&&abs(station.z-(u+v)*.5)<3.94)continue
-      m.beam(a,c,.27,ivory)
-      m.beam(point(A,0,1.06),point(B,0,1.06),.075,black,-2)
-      m.beam(point(A,0,.75),point(B,0,.75),.06,black,-2)
-      m.beam(a,point(A,0,1.16),.112,green,-2)
-      if(lod<2){
-        for(let i=1;i<7;i++){
-          const z=u+(v-u)*i/7
-          m.beam(point(z,0),point(z,0,.77),.037,black,-2)
-        }
-        if((u-b.start)%14===0){
-          const [x,y,z]=point(u,1)
-          m.drum(x,y,z,.189,4.56,.189,iron,7,.66,-2)
-          m.box(x,y+4.47,z,.5,.63,.5,ivory,-4)
-          m.drum(x,y+5.1,z,.92,.32,.92,iron,5,.06)
-        }
-      }
     }
+  }
+}
+
+export function quayFencing(m,a){
+  const {side,from,to,lamp}=a
+  const pt=(z,d,h=0)=>{
+    const x=riverX(z)+side*(halfChannel(z)+d)
+    return [x,(quayDeck(x,z,max(0,d))??height(x,z))+h,z]
+  }
+  const A=side>0?from:to,B=side>0?to:from
+  m.beam(pt(A,-.25),pt(B,-.25),.27,ivory)
+  m.beam(pt(A,0,1.06),pt(B,0,1.06),.075,black,-2)
+  m.beam(pt(A,0,.75),pt(B,0,.75),.06,black,-2)
+  m.beam(pt(A,-.25),pt(A,0,1.16),.112,green,-2)
+  for(let i=1;i<7;i++){
+    const z=from+(to-from)*i/7
+    m.beam(pt(z,0),pt(z,0,.77),.037,black,-2)
+  }
+  if(lamp){
+    const [x,y,z]=pt(from,1)
+    m.drum(x,y,z,.189,4.56,.189,iron,7,.66,-2)
+    m.box(x,y+4.47,z,.5,.63,.5,ivory,-4)
+    m.drum(x,y+5.1,z,.92,.32,.92,iron,5,.06)
   }
 }
 
@@ -44,7 +49,7 @@ export function bridgeFloor(m,b,lod,from,to,count,moving=false){
   const victorian=b.lift
   const metal=victorian?green:iron,rail=victorian?trim:paint
   const Y=x=>bridgeY(b,b.x+x)
-  const W=b.width/2+5.13
+  const W=railOffset
   function panel(a,u,z,lo,hi,color,mode=-2){
     const x=z>0?a:u,r=z>0?u:a
     m.quad([x,Y(x)+lo,z],[r,Y(r)+lo,z],[r,Y(r)+hi,z],[x,Y(x)+hi,z],color,mode)
@@ -60,26 +65,35 @@ export function bridgeFloor(m,b,lod,from,to,count,moving=false){
       panel(a,u,z+s*.034,-.2,-.09,rail)
       const bar=(x1,x2,y1,y2,t,q,color,mode=-2)=>m.beam([x1,Y(x1)+y1,t],[x2,Y(x2)+y2,t],q,color,mode)
       bar(a,u,.08,.08,z,.22,metal)
-      bar(a,u,1.19,1.19,z,.095,rail)
-      bar(a,u,.61,.61,z,.067,metal)
-      bar(a,a,.04,1.23,z,.143,metal)
       if(lod<2){
-        bar(a,u,.19,1.13,z,.047,metal)
-        bar(u,a,.19,1.13,z,.047,metal)
         bar(a,u,-1.44,-.24,z+s*.012,.084,patina)
         bar(u,a,-1.44,-.24,z+s*.012,.084,patina)
-        for(let j=1;j<5;j++){
-          const k=a+(u-a)*j/5
-          bar(k,k,.03,1.19,z,.037,metal)
-        }
-        if(!moving&&i%4===0&&(!b.lift||abs(abs(a)-b.gate)>5)){
-          bar(a,a,1.04,4.92,z,.112,black)
-          m.box(a,Y(a)+4.46,z,.49,.74,.49,ivory,-4)
-          m.box(a,Y(a)+5.18,z,.67,.15,.67,metal)
-          m.drum(a,Y(a)+5.33,z,.75,.46,.75,metal,6,0)
-        }
       }
     }
+  }
+}
+
+// Handrails are batched independently. When a mount yields, only the
+// affected bay folds outwards. A streamed bridge cannot grow the bay back.
+export function buildRail(m,section){
+  const {from:a,to:u,b,lamp,side:s}=section
+  const metal=b.lift?green:iron,rail=b.lift?trim:paint,z=s*railOffset
+  const Y=x=>bridgeY(b,b.x+x)
+  const bar=(x1,x2,y1,y2,q,color)=>m.beam([x1,Y(x1)+y1,z],[x2,Y(x2)+y2,z],q,color,-2)
+  bar(a,u,1.19,1.19,.095,rail)
+  bar(a,u,.61,.61,.067,metal)
+  bar(a,a,.04,1.23,.143,metal)
+  bar(a,u,.19,1.13,.047,metal)
+  bar(u,a,.19,1.13,.047,metal)
+  for(let j=1;j<5;j++){
+    const k=a+(u-a)*j/5
+    bar(k,k,.03,1.19,.037,metal)
+  }
+  if(lamp){
+    bar(a,a,1.04,4.92,.112,black)
+    m.box(a,Y(a)+4.46,z,.49,.74,.49,ivory,-4)
+    m.box(a,Y(a)+5.18,z,.67,.15,.67,metal)
+    m.drum(a,Y(a)+5.33,z,.75,.46,.75,metal,6,0)
   }
 }
 

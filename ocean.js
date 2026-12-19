@@ -1,3 +1,5 @@
+import {coping} from './structures.js'
+import {dockAt} from './marine.js'
 import {crossing,riverX} from './east.js'
 import {shore} from './world.js'
 import {terrainHeight} from './terrain.js'
@@ -63,8 +65,8 @@ export function current(x,z,t,rain=0,out={},water,depth=0){
   return water?water.velocity(x,z,out,depth):out
 }
 // Underwater terrain excludes the pavement on the two elevated crossings.
-export const seabed=(x,z,d=shore(x,z))=>d< -16?d*.23-.085:terrainHeight(x,z)
-export const dryDeck=(w,x,z)=>!!(crossing(x,z)||w.pier?.(x,z))
+export const seabed=(x,z,d=shore(x,z))=>d< -16&&!(x>3390&&x<3950&&z> -84&&z<191)?d*.23-.085:terrainHeight(x,z)
+export const dryDeck=(w,x,z)=>!!(crossing(x,z)||w.pier?.(x,z)||dockAt(x,z)||coping(x,z))
 function fresh(y){
   return {y,vy:0,pitch:0,roll:0,wx:0,wz:0,support:1,depth:0,wet:0,flood:0,stalled:false,flow:{}}
 }
@@ -147,14 +149,18 @@ export function boatStep(p,t,dt,throttle,right,brake,rain,water){
 
 // A car may wade, float while the body traps air, then settle as it floods.
 // The floorpan gets no tyre traction when suspended above the bottom.
-export function floodContact(w,a,dt,t,rain,water){
+export function floodContact(w,a,dt,t,rain,water,entry){
   const d=w.shore(a.x,a.z)
-  if(d>3||dryDeck(w,a.x,a.z)){
+  if(!entry&&(d>3||dryDeck(w,a.x,a.z)&&(!a.hydro||a.hydro.y>1))){
     if(a.hydro)a.hydro=null
     return
   }
   const y=seabed(a.x,a.z,d)
   const car=profile(a),h=a.hydro??=fresh(max(y,-.41))
+  if(entry){
+    h.y=entry.y;h.vy=entry.vy;h.pitch=entry.pitch;h.roll=entry.roll
+    h.entrySpeed=-entry.vy
+  }
   const field=car.field,high=field?1.37:.749
   const s=sin(a.yaw),c=cos(a.yaw)
   const front=waveHeight(a.x+1.57*s,a.z+1.57*c,t,rain,water)
@@ -174,7 +180,10 @@ export function floodContact(w,a,dt,t,rain,water){
   const volume=fluid?fluid.volumeWet:(hull*area*(1-h.flood)+min(immersion,.68)*(field?1.38:.58))
   h.displaced=volume
   const support=volume*rho/car.mass
-  h.vy+=(gravity*(support-1)-h.vy*(.6+h.wet*3.4))*dt
+  // Entry drag rises with the actual wetted footprint and opposes the
+  // relative vertical speed. Use an implicit step at high impact speeds.
+  h.vy+=gravity*(support-1)*dt
+  h.vy/=1+dt*(.6+h.wet*(3.4+.5*rho*area*.79*abs(h.vy)/car.mass))
   h.y+=h.vy*dt
   if(h.y<=y){h.y=y;h.vy=max(0,h.vy)}
   h.support=clamp(1-support)*clamp(1-(h.y-y)*8)

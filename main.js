@@ -1,3 +1,4 @@
+import {profile} from './vehicleSpecs.js'
 import {travelHUD} from './transitHud.js'
 import {transportMap} from './transitMap.js'
 import {FramePacer} from './frameBudget.js'
@@ -411,7 +412,7 @@ function hud(){
   const nearLand=world.shore(p.x,p.z)>-5||world.pier(p.x,p.z,5)
   const boarding=p.metro||p.mode==='plane'?null:p.swim?discoveryAtSea(game)||swimmingAction(game):game.life.action()||boardingAction(game)
   const action=boarding?boarding.title:p.deck?'':p.vehicle?(Math.abs(p.speed)<2.3?(p.mode==='boat'?(nearLand?'Step ashore':'Swim'):p.vehicle.kind==='tractor'?'Dismount tractor':p.vehicle.hydro?.depth>.69?'Escape vehicle':onBridge(p,3.04)?'Clear span to park':'Exit vehicle'):''):
-    target?(target.kind==='boat'?'Board motorboat':target.kind==='tractor'?'Drive tractor':target===sim.starter?'Enter your car':target.owned?'Enter car':'Steal vehicle'):''
+    target?(target.kind==='boat'?'Board motorboat':target.kind==='tractor'?'Drive tractor':(target.owned?'Enter ':'Steal ')+profile(target).name):''
   const hint=p.swim&&!action?(p.swim.submerged?'<kbd>Space</kbd> Surface':'<kbd>X</kbd> Dive   &nbsp; <kbd>Shift</kbd> Swim faster'):helm?'<kbd>E</kbd> Leave helm   &nbsp; <kbd>V</kbd> View   &nbsp; <kbd>B</kbd> Dock':action?'<kbd>E</kbd> '+action:''
   if($('hint').dataset.current!==hint){$('hint').innerHTML=hint;$('hint').dataset.current=hint}
   $('msg').textContent=sim.warning||game.message||(p.metro||p.mode==='plane'?'':(p.vehicle?.hydro?.stalled?'Engine flooded   ·   E to escape':'')||(helm&&p.deck.blocked)||sim.harbour.info(p)||diveHint(game)||game.life.hint()||(helm&&p.deck.docked?(p.deck.side<0?'Hold S to reverse out':'Hold W to leave the berth'):'')||(!action&&deckHint(game)||''))

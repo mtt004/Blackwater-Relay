@@ -1,3 +1,4 @@
+import {firstPost,postSpacing,postOffset} from './structures.js'
 import {entranceApproach} from './railNetwork.js'
 import {airfieldReserve} from './airfields.js'
 import {waveHeight} from './ocean.js'
@@ -143,17 +144,17 @@ function model(type,far=false){
       beam(2.69*s,1.455,.112,.015,0x755642)
       for(let i=-26;i<=26;i+=2)box(2.69*s,1.465,i,.061,.01,.069,0xa79074)
     }
-    for(let s of [-1,1])for(let i=-26;i<28;i+=6){
-      shape(new T.CylinderGeometry(.16,.17,2.39,12),2.94*s,.68,i,0x946f56,0,0,0,tile.bark)
-      box(2.94*s,1.04,i,.24,.27,6,0x74513a)
-      cyl(2.94*s,1.88,i,.17,.17,.16,light,12)
-      cyl(2.94*s,1.785,i,.173,.171,.036,iron,12)
-      cyl(2.94*s,1.59,i,.174,.176,.053,0xe76c3c,12)
-      cyl(2.94*s,1.1,i,.182,.184,.101,iron,12)
+    for(let s of [-1,1])for(let i=firstPost;i<28;i+=postSpacing){
+      shape(new T.CylinderGeometry(.16,.17,2.39,12),postOffset*s,.68,i,0x946f56,0,0,0,tile.bark)
+      box(postOffset*s,1.04,i,.24,.27,6,0x74513a)
+      cyl(postOffset*s,1.88,i,.17,.17,.16,light,12)
+      cyl(postOffset*s,1.785,i,.173,.171,.036,iron,12)
+      cyl(postOffset*s,1.59,i,.174,.176,.053,0xe76c3c,12)
+      cyl(postOffset*s,1.1,i,.182,.184,.101,iron,12)
       if((i+26)%12)continue
       shape(new T.TorusGeometry(.268,.087,6,14),3.17*s,.61,i,0x2e3032,0,PI/2)
       cyl(3.17*s,1.124,i,.022,.026,.51,0x90704d,5)
-      box(2.94*s,1.732,i,.067,.067,.61,zinc)
+      box(postOffset*s,1.732,i,.067,.067,.61,zinc)
     }
   }else if(type==='sloop'){
     const hull=new T.CylinderGeometry(1.7,1.12,1.29,14).scale(.93,1,2.73)
@@ -300,13 +301,28 @@ export function streetLife(scene,w,sim){
       for(const dz of [-1.85,0,1.85])obstacle(x,z+dz,1.24)
     }
     if(!r)return
-    obstacle(x,z,r*scale)
+    const high=({fir:11,oak:9.4,limestone:2.1,vine:1.36,palm:10.2,pine:8.95,cypress:8.2,lighthouse:24,pot:.83,bench:1.02,lamp:6.3,signal:4.5,shade:2.67,beach:2.25,coral:1.8,furled:2.44,crane:13})[type]||1.8
+    obstacle(x,z,r*scale,y+high*scale)
   }
-  function obstacle(x,z,r){
+  function obstacle(x,z,r,top=w.height(x,z)+1.9){
+    const item={x,z,r,top}
     for(const key of new Set([-6,6].flatMap(a=>[-6,6].map(b=>Math.floor((x+a)/48)*1000+Math.floor((z+b)/48))))){
       if(!obstacles.has(key))obstacles.set(key,new Set())
-      obstacles.get(key).add({x,z,r})
+      obstacles.get(key).add(item)
     }
+  }
+  w.airProps=(x,z,r,out)=>{
+    for(let i=Math.floor((x-r)/48);i<=Math.floor((x+r)/48);i++)
+      for(let j=Math.floor((z-r)/48);j<=Math.floor((z+r)/48);j++){
+        const list=obstacles.get(i*1000+j)
+        if(list)for(const o of list)if((x-o.x)**2+(z-o.z)**2<(r+o.r)**2)out.add(o)
+      }
+  }
+  w.propTop=(x,z,r)=>{
+    const list=obstacles.get(Math.floor(x/48)*1000+Math.floor(z/48))
+    let y=-Infinity
+    if(list)for(const o of list)if(o.top>y&&(x-o.x)**2+(z-o.z)**2<(r+o.r)**2)y=o.top
+    return y
   }
   w.obstacle=(x,z,r)=>{
     const list=obstacles.get(Math.floor(x/48)*1000+Math.floor(z/48))

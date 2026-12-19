@@ -59,6 +59,15 @@ export function travelHUD(g){
     hint=plane.service||plane.auto?'V  View   ·   Hold N  Speed up'+(plane.service?'   ·   E  Leave when parked':'   ·   B  Take controls'):
       f.phase==='stand'?'B  Fly route   ·   W  Start manual   ·   V  View   ·   E  Leave':
       'W / S  Power   ·   A / D  Turn   ·   ↓ / ↑  Pitch   ·   Space  Brake   ·   L  Flaps   ·   U  Gear   ·   V  View'
+    if(f.ditch||f.failed){
+      status=f.failed||(f.flood>.4?'Taking on water':'Water landing')
+      info=(f.ditch?'Hull flooded '+round(100*f.flood)+'%'+sep:'')+(f.lost||0)+' parts lost'+sep+round(f.speed*1.944)+' kt'
+      hint='V  View   ·   E  '+(f.ditch?'Swim out':'Leave when stopped')+'   ·   Backspace  Recover at airport'
+    }else if(!f.auto&&f.landing&&f.ground){
+      const l=f.landing
+      status=(l.at||l.surface[0].toUpperCase()+l.surface.slice(1))+' touchdown'+sep+round(l.speed*1.944)+' kt'
+      info='Sink '+round(l.sink*196.85)+' ft/min'+sep+'Cross speed '+abs(l.cross).toFixed(1)+' m/s'+sep+(f.speed<1.2?'E  Leave':'Space  Brake')
+    }
     set('name',f.service?'Aeroluce':'Pilot  ·  '+f.registration)
     set('nav','');set('chain','')
     if(!f.service||t.airView===1){
@@ -66,8 +75,8 @@ export function travelHUD(g){
       set('airSpeed',round(f.ias*1.944)+' kt')
       set('airAlt',round(f.y*3.281)+' ft')
       set('airHd',headingText(f.yaw)+'°')
-      set('airData','THR '+round(100*f.throttle)+'%  ·  FLP '+round(30*f.flaps)+'°  ·  GEAR '+(f.gear>.98?'DN':f.gear<.02?'UP':'…'))
-      set('airAlert',f.failed|| (f.stall?'STALL  ·  Lower nose':!f.ground&&f.gear<.99&&f.agl<19&&f.vy<-.1?'GEAR UP':f.ground&&f.brake>.8?'BRAKE':(f.vy>0?'+':'')+round(f.vy*196.85)+' ft/min'))
+      set('airData','THR '+round(100*f.throttle)+'%  ·  FLP '+round(30*f.flaps)+'°  ·  GEAR '+((f.parts&&['gear-1','gear1','noseGear'].some(id=>f.parts[id].body!==f.frame))?'FAIL':f.gear>.98?'DN':f.gear<.02?'UP':'…'))
+      set('airAlert',f.failed||(f.ditch?'WATER  ·  E to evacuate':'')|| (f.stall?'STALL  ·  Lower nose':!f.ground&&f.gear<.99&&f.agl<19&&f.vy<-.1?'GEAR UP':f.ground&&f.brake>.8?'BRAKE':(f.vy>0?'+':'')+round(f.vy*196.85)+' ft/min'))
       $('bankAngle').style.transform='rotate('+(-f.bank*degrees)+'deg) translateY('+(f.pitch*61)+'px)'
     }
   }else if(s){
@@ -75,8 +84,19 @@ export function travelHUD(g){
     status=s.name
     info=s.access
     hint='Walk through the entrance   ·   M  Rail map'
-  }else if(near||a&&inTerminal(a,p.x,p.z)){
+  }else if(near?.plane&&(!a||near.plane.phase!=='stand')){
+    // Parked in the countryside, on a road or beyond the airport perimeter.
+    // The stairs belong to the aircraft. A departure board belongs to a terminal.
+    const q=near.plane
+    color='#ffd072'
+    title=q.registration+'   /   AEROLUCE'
+    status=q.service?'Passenger aircraft':'Pilot aircraft'
+    const surface=q.landing?.surface
+    info=surface?'Landed on '+surface+'   ·   '+round(q.landing.speed*1.944)+' kt':'Parked'
+    hint='Walk to the stairs   ·   E  '+near.title
+  }else if(a&&(near?.gate||near?.plane||inTerminal(a,p.x,p.z))){
     const d=t.aviation.departure(a)
+    if(!d)return
     title=a.id+'    /    DEPARTURES'
     status=d.number+sep+d.to.name
     info=d.wait!==null?'Gate 2   ·   '+clockText(t.aviation.time+d.wait)+'   ·   Boarding':'Gate 2   ·   Awaiting aircraft'

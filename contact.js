@@ -1,3 +1,4 @@
+import {coping} from './structures.js'
 import {dockAt,landingY} from './marine.js'
 import {beachLine,height,clamp,pierDeck,pierApproach} from './world.js'
 import {terrainHeight} from './terrain.js'
@@ -16,7 +17,7 @@ export function floorAt(w,x,z){
   else if(road?.rural&&edge<3.2)
     y=height(x,z)+.004-.014*clamp(edge/.48,0,1)-.08*clamp((edge-.48)/2.72,0,1)
   else {
-    y=w.pavedHeight(x,z)??quayDeck(x,z)??terrainHeight(x,z)
+    y=w.pavedHeight(x,z)??coping(x,z)??quayDeck(x,z)??terrainHeight(x,z)
     const coast=beachLine(x)-z
     const approach=z>110&&w.docks.find(d=>z<=d.z-28&&z>d.z-115&&abs(x-d.x)<2.9)
     if(approach)y=pierApproach(x,z,approach)
@@ -40,6 +41,10 @@ export function fitCar(model,car,world){
     point.x=car.x+c*x+s*z
     point.z=car.z-s*x+c*z
     point.y=floorAt(world,point.x,point.z).y
+    // An axle hanging over an edge extends to the suspension stop.
+    // The river bed is not a wheel contact until the chassis reaches it.
+    point.free=car.roadY!==undefined&&point.y<car.roadY-.65
+    if(point.free)point.y=car.roadY-.143
   }
   const [a,b,d,e]=points
   const {x,z}=rig.front1.rest

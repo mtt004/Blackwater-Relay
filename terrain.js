@@ -1,7 +1,20 @@
 import {stream} from './geometryStream.js'
 import * as T from 'three'
-import {bareHeight as height,shore,clamp,bounds} from './world.js'
+import {bank,berths} from './east.js'
+import {bareHeight,shore,clamp,bounds} from './world.js'
 
+// A retaining wall has a vertical face. Let the triangulated river bed
+// continue *behind* that face. Otherwise one row of four-metre triangles
+// creates a launch ramp sticking out into navigable water.
+function height(x,z,d){
+  if(x>3300&&x<4000&&z>=-84&&z<191){
+    for(const b of berths)if(Math.abs(x-b.x)<=b.w+1&&z>=b.head)
+      return Math.min(-5.94+Math.max(0,z-b.base)*.24,bareHeight(x,z,d))
+  }
+  if(x>2320&&x<2890&&z>=-787&&z<=-13&&bank(x,z)<3.01)
+    return Math.min(-2.56,bareHeight(x,z,d))
+  return bareHeight(x,z,d)
+}
 export const terrainStep=4
 const tileSize=144,step=terrainStep,n=tileSize/step
 const edge=n+1,count=edge*edge

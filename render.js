@@ -1,3 +1,4 @@
+import {profile} from './vehicleSpecs.js'
 import {airportView} from './airportView.js'
 import {railwayView} from './railView.js'
 import {floatingPose} from './waterBodies.js'
@@ -215,8 +216,8 @@ function actors(scene,game){
       const boat=a.kind==='boat',tractor=a.kind==='tractor',car=tractor||a.kind==='car'||a.kind==='police'
       if(d>(boat?q.range:car?min(q.range,224):min(q.range*.7,149)))continue
       const jump=a===p?game.jump:0
-      let y=boat?0:a.stair?a.stairY:a===p&&(p.deck||p.swim||p.inside||p.metro)?p.y:floorAt(game.world,a.x,a.z).y+jump
-      sphere.center.set(a.x,y+1,a.z);sphere.radius=boat?4:car?3:1.55
+      let y=boat?0:a.stair?a.stairY:a===p&&(p.deck||p.swim||p.inside||p.metro||p.air)?p.y:floorAt(game.world,a.x,a.z).y+jump
+      sphere.center.set(a.x,y+1,a.z);sphere.radius=boat?4:car?3.65:1.55
       if(d>(q.economy?9:19)&&a!==p&&a!==p.vehicle&&!frustum.intersectsSphere(sphere))continue
       const entry=pool.get(a)||[]
       if(!pool.has(a))pool.set(a,entry)
@@ -244,7 +245,8 @@ function actors(scene,game){
       model.visible=true
       let pitch=0,roll=0
       const s=sin(a.yaw),c=cos(a.yaw)
-      if(a.hydro){y=a.hydro.y;pitch=a.hydro.pitch;roll=a.hydro.roll}
+      if(a.air&&car){y=a.air.y;pitch=a.air.pitch;roll=a.air.roll}
+      else if(a.hydro){y=a.hydro.y;pitch=a.hydro.pitch;roll=a.hydro.roll}
       else if(car&&!lod){
         const alignment=fitCar(model,a,game.world)
         pitch=alignment.pitch;roll=alignment.roll;y=alignment.y
@@ -258,11 +260,10 @@ function actors(scene,game){
       }
       model.position.set(a.x,y,a.z)
       if(a.bench)model.seatHeight=a.bench.y-y
-      if(car||boat)effects.trace(game,a,y,d,q)
+      if((car||boat)&&!a.air)effects.trace(game,a,y,d,q)
       model.rotation.set(pitch+(a.dive||0),a.yaw,roll+(a.lean||0),'YXZ')
       if(car&&(a.occupied||a.siren)&&(dusk||a.braking||a.siren||tractor)&&lights.count<634){
-        const type=a.kind==='police'?0:a.seed%4
-        const length=[2.23,2.01,2.24,2.248][type],belt=[.936,.962,1.064,.872][type]
+        const spec=profile(a),length=spec.length,belt=spec.shape?.belt||1
         const facing=((camera.position.x-a.x)*s+(camera.position.z-a.z)*c)/max(d,.01)
         const head=dusk*T.MathUtils.smoothstep(facing,.11,.98)
         const tail=T.MathUtils.smoothstep(-facing,-.06,.79)
@@ -279,8 +280,8 @@ function actors(scene,game){
             if(tail&&(dusk||a.braking))flare(side*1.203,1.91,-2.239,1.03,0xff2312,tail*(a.braking?.94:dusk*.52))
             continue
           }
-          if(head&&a.occupied)flare(side*.59,belt-.265,length+.074,1.69,0xfff5e2,head*1.44)
-          if(tail&&a.occupied&&(dusk||a.braking))flare(side*.59,belt-.184,-length-.06,a.braking?1.05:.73,
+          if(head&&a.occupied)flare(side*.59*spec.bodyWidth,belt-.265,length+.074,1.69,0xfff5e2,head*1.44)
+          if(tail&&a.occupied&&(dusk||a.braking))flare(side*.59*spec.bodyWidth,belt-.184,-length-.06,a.braking?1.05:.73,
             0xff2111,tail*(a.braking?.93:dusk*.47))
           if(a.siren&&sin(t*19)*side>0)flare(side*.36,1.67,-.18,2.45,side>0?0x126cff:0xff271d,1.45)
         }
@@ -295,11 +296,11 @@ function actors(scene,game){
         game.pilotModel=model
         if(model.pilot)model.pilot.rig.head.scale.setScalar(game.firstPerson?.001:1)
       }
-      if(!boat&&d<86&&!(a===p&&p.swim)){
+      if(!boat&&!a.air&&d<86&&!(a===p&&p.swim)){
         dummy.rotation.set(pitch,a.yaw,roll,'YXZ')
         if(car){
-          contact(a.x,y+.043,a.z,tractor?4.21:3.26,tractor?7.02:6.26)
-          if(!lod&&d<27&&!a.hydro)for(const tire of model.contact){
+          contact(a.x,y+.043,a.z,profile(a).width*3.31,profile(a).length*2.72)
+          if(!lod&&d<27&&!a.hydro)for(const tire of model.contact)if(!tire.free){
             contact(tire.x,tire.y+.044,tire.z,tractor?1.36:.64,tractor?1.56:.98)
           }
         }else{
@@ -485,7 +486,7 @@ export class View{
       const car=p.mode==='car',boat=p.mode==='boat',tractor=p.vehicle?.kind==='tractor'
       const yaw=game.camYaw+(game.keys.has('KeyC')?PI:0)
       const sx=sin(yaw),cz=cos(yaw)
-      const grade=car?(height(p.x+sx*5,p.z+cz*5)-height(p.x-sx*5,p.z-cz*5))/10:0
+      const grade=car&&!p.vehicle.air&&p.y>1.9?(height(p.x+sx*5,p.z+cz*5)-height(p.x-sx*5,p.z-cz*5))/10:0
       this.slope=T.MathUtils.damp(this.slope||0,grade,7,dt)
       const pitch=game.pitch-this.slope*.85
       let range=(boat?10.8:tractor?9.84:car?7.45:p.cabin?2.72:4.13)*this.zoom+abs(p.speed)*.044
@@ -516,7 +517,7 @@ export class View{
         game.hideAvatar=true
         camera.position.set(p.x,p.y+1.589,p.z)
       }
-      const ground=p.deck||p.inside?p.y-game.jump:boat&&w.shore(camera.position.x,camera.position.z)<0?0:w.height(camera.position.x,camera.position.z)
+      const ground=p.deck||p.inside?p.y-game.jump:(boat||p.air||p.vehicle?.air||p.vehicle?.hydro)&&w.shore(camera.position.x,camera.position.z)<0?0:w.height(camera.position.x,camera.position.z)
       if(p.metro){
         const r=game.transport.railState
         const y=game.transport.floor(camera.position.x,camera.position.z)

@@ -1,24 +1,11 @@
 // Four contact patches. Body +z is forward, +x is to the driver's left.
 // Distances in metres, forces in N, torques in Nm, angular speeds in rad/s.
-import {profile} from './impacts.js'
+import {profile,drivetrain,roughRoad} from './vehicleSpecs.js'
+export {drivetrain}
 const {abs,min,max,cos,sin,tan,atan,atan2,hypot,sqrt,sign,PI,exp,tanh}=Math
 const clamp=(x,l=0,r=1)=>min(r,max(l,x))
 const approach=(x,y,step)=>x+clamp(y-x,-step,step)
 const g=9.81
-const transmissions=[
-  // static front fraction, CG height, track, tyre radius, front drive share,
-  // peak engine torque, peak kW, drag area and final ratio
-  [.546,.52,1.59,.337,.37,336,189,.64,3.93],
-  [.608,.51,1.56,.316,1,242,126,.662,4.11],
-  [.564,.699,1.62,.372,.52,394,177,.913,3.93],
-  [.478,.432,1.62,.346,.12,444,278,.606,3.9],
-  [.384,1.07,1.938,.785,.36,683,139,4.58,9.62]
-].map(([front,cg,track,radius,split,torque,kw,drag,final],i)=>({
-  front,cg,track,radius,split,torque,kw,drag,final,
-  gears:i===4?[8.91,5.6,3.82,2.65,1.77]:[3.656,2.322,1.651,1.236,.943,.756],
-  idle:i===4?760:850,limit:i===4?2450:6650
-}))
-export const drivetrain=v=>transmissions[v.kind==='tractor'?4:v.kind==='police'?0:(v.seed||0)%4]
 const contact=()=>({load:0,force:0,side:0,omega:0,angle:0,slip:0,rotation:0,surface:'asphalt'})
 const initialise=()=>({gear:0,shiftTime:0,rpm:850,ax:0,ay:0,wheels:[contact(),contact(),contact(),contact()]})
 
@@ -44,14 +31,15 @@ function engine(state,p,car,trans,dt,sp,braking,throttle){
   }
   if(reverse||sp<1.2)state.gear=0
   state.shiftTime=max(0,state.shiftTime-dt)
-  const ratio=reverse?(car.field?3.72:3.51):gears[state.gear]
+  const ev=car.bodyType==='electric'
+  const ratio=ev?1:reverse?(car.field?3.72:3.51):gears[state.gear]
   const speedRatio=n*ratio/limit
-  const revs=max(idle+abs(p.accelerator)*(car.field?525:1440),n*ratio)
+  const revs=ev?n:max(idle+abs(p.accelerator)*(car.field?525:1440),n*ratio)
   state.rpm=approach(state.rpm,min(revs,limit),dt*limit*2.36)
   if(braking||p.vehicle.hydro?.stalled)return 0
-  const curve=1-.86*(clamp(revs/limit)-.537)**2
-  const crank=min(torque*curve,kw*1000/(revs*PI/30))
-  const governor=clamp((1-speedRatio)*13)*clamp(((reverse?car.field?5.86:12:car.field?11.86:55)-sp)*1.26)
+  const curve=ev?1:1-.86*(clamp(revs/limit)-.537)**2
+  const crank=min(torque*curve,kw*1000/max(1,revs*PI/30))
+  const governor=clamp((1-speedRatio)*13)*clamp(((reverse?car.field?5.86:12:car.vmax)-sp)*1.26)
   const cut=1-.79*clamp(state.shiftTime*8)
   return crank*ratio*final*.914/radius*p.accelerator*(reverse?.636:1)*governor*cut
 }
@@ -76,7 +64,7 @@ export function tires(p,dt,throttle,right,hand,slope,wetness,w,nearest){
   const {mass,base}=car,{front,track,split}=trans
   const normal=1/hypot(1,slope)
   const water=p.vehicle.hydro
-  const support=water?.support??1
+  const support=p.vehicle.air?0:water?.support??1
   const total=mass*g*normal*support
   wheelLoads(state,car,trans,total)
   const opposing=throttle*v<-.02
@@ -88,7 +76,7 @@ export function tires(p,dt,throttle,right,hand,slope,wetness,w,nearest){
   p.brake=approach(p.brake,p.braking?1:0,dt*9)
   p.lock=approach(p.lock,hand?1:0,dt*(hand?7:4))
   if(throttle||sp>.03)p.autoHold=false
-  const response=(car.field?(right?2.32:3.7):right?4.35:6.6)/(1+sp*.036)
+  const response=clamp(2.72/base,.71,1.14)*(car.field?(right?2.32:3.7):right?4.35:6.6)/(1+sp*.036)
   p.steer=approach(p.steer,-right,response*dt)
   const delta=p.steer*car.steer/(1+.051*sp+.00103*sp*sp)
   const tangent=tan(delta)
@@ -96,7 +84,7 @@ export function tires(p,dt,throttle,right,hand,slope,wetness,w,nearest){
   let forward=0,side=0,yaw=0,rolling=0,scrub=0
   const s=sin(p.yaw),c=cos(p.yaw)
   const nearEdge=!nearest.road||abs(nearest.dist-nearest.road.width*.5)<3
-  const brakeLimit=min(p.brake*mass*11.75,sp*mass/dt)
+  const brakeLimit=min(p.brake*mass*(car.field?7.71:10.51+.13*car.grip),sp*mass/dt)
   const compound=p.vehicle.tyres||'standard'
   for(let i=0;i<4;i++){
     const tyre=state.wheels[i],steers=i<2
@@ -106,7 +94,7 @@ export function tires(p,dt,throttle,right,hand,slope,wetness,w,nearest){
     const surface=tyre.surface=tyreSurface(road,dist,p.offroad?w.shore(wx,wz):30,p.field)
     const [peak,loss,resistance]=surfaces[surface]
     const loose=surface!=='asphalt'&&surface!=='stone'
-    const tread=loose?(car.field?1.58:compound==='trail'?1.34:compound==='touring'?.91:1):
+    const tread=loose?(car.field?1.58:roughRoad(car)?1.363:compound==='trail'?1.34:compound==='touring'?.91:1):
       compound==='trail'?.92:compound==='touring'?1.068:1
     const film=wetness*clamp(.69+sp*sp/1180,.69,1.57)
     const mu=car.grip/g*min(1.06,peak*tread)*(1-film*loss*(compound==='rain'?.48:1))
@@ -137,7 +125,7 @@ export function tires(p,dt,throttle,right,hand,slope,wetness,w,nearest){
     scrub=max(scrub,clamp((abs(slipAngle)-.087)*3.4),locked*.85,clamp((abs(tyre.slip)-.123)*1.73))
   }
   const grade=g*slope*normal*support
-  const engineBrake=!throttle&&!hand?(car.field?.89:.583)*support:0
+  const engineBrake=!throttle&&!hand?(car.field?.89:car.bodyType==='electric'?min(1.53,sp*.58):.583)*support:0
   const drag=(rolling+.5*1.225*trans.drag*v*v)/mass+engineBrake+(p.autoHold?3*support:0)
   const forwardStep=v+dt*(forward/mass-grade)
   const next=p.braking&&forwardStep*v<=0?0:approach(forwardStep,0,drag*dt)
@@ -156,6 +144,6 @@ export function tires(p,dt,throttle,right,hand,slope,wetness,w,nearest){
   state.ay+=(side/mass-state.ay)*(1-exp(-dt*10))
   p.lean+=(car.roll*state.ay-p.lean)*(1-exp(-dt*7))
   p.dive+=(-clamp(accel,-11,9)*car.roll*.55-p.dive)*(1-exp(-dt*8))
-  p.skid=scrub*min(1,sp*.23)
+  p.skid=scrub*min(1,sp*.23)*support
   p.vehicle.wheels=state.wheels
 }

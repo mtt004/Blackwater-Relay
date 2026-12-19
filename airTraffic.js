@@ -1,3 +1,4 @@
+import {mount} from './airStructure.js'
 import {airports,runwayAt,airportAt} from './airfields.js'
 import {airframe,makePlane,massOf,angleError,fly,coefficients,degrees} from './aerodynamics.js'
 const {abs,atan,atan2,hypot,min,max,cos,sin,PI,sqrt,tan,sign}=Math
@@ -6,12 +7,12 @@ const tau=PI*2
 const other=a=>a===airports[0]?airports[1]:airports[0]
 export const flightNumber=a=>a===airports[0]?'AL 208':'AL 209'
 export const destinationField=other
-export const departureRunway=a=>a.runway[0]
+export const departureRunway=a=>a?.runway?.[0]??null
 export const approachDir=a=>a===airports[0]?-1:1
 const space=(a,b)=>hypot(a.x-b.x,a.z-b.z)
-export const arrivalRunway=a=>a.runway[approachDir(a)>0?0:1]
+export const arrivalRunway=a=>a?.runway?.[approachDir(a)>0?0:1]??null
 export const phaseNames={stand:'Boarding',taxi:'Taxi out',holding:'Hold short',takeoff:'Take-off',climb:'Climb',
-  cruise:'Cruise',approach:'Approach',final:'Final',land:'Rollout',parking:'Taxi in',manual:'Manual',failed:'Recovery'}
+  cruise:'Cruise',approach:'Approach',final:'Final',land:'Rollout',parking:'Taxi in',manual:'Manual',failed:'Damaged'}
 function path(nodes,radius){
   // Tangent straight sections joined by circular fillets. No angular jumps at
   // taxiway intersections. The aircraft only follows these by steering.
@@ -84,19 +85,21 @@ export function startFlight(p){
   p.call=flightNumber(p.home)
 }
 function taxi(p,parking,conflict){
-  const r=p.groundPath,look=clip(p.speed*.85+3.8,5,14)
+  const r=p.groundPath,look=clip(p.speed*1.55+3.2,5,23)
   const goal=track(r,p,look)
   const local=p.home.local(p.x,p.z)
   const halt=!parking&&local.v<52&&local.v>29&&conflict
   p.phase=parking?'parking':halt?'holding':'taxi'
   const k=2*sin(angleError(goal.bearing,p.yaw))/max(2,goal.d)
-  const steer=clip(atan(airframe.wheelbase*k)*(1+.0019*p.speed**2)/.68,-1,1)
-  let v=14
+  // Lead the turn, then damp the measured yaw rate. A heavy aircraft
+  // takes a finite time to pivot about the mains once the nose tyres bite.
+  const steer=clip((atan(airframe.wheelbase*k)+.92*(k*p.speed-p.yawRate))*(1+.0019*p.speed**2)/.68,-1,1)
+  let v=12
   for(let j=r.index;j<r.points.length&&r.points[j].s<r.s+86;j++){
     const pt=r.points[j]
     if(!pt.k||pt.s<r.s-1)continue
-    const turn=min(11,sqrt(2.34/abs(pt.k)))
-    v=min(v,sqrt(turn*turn+3.6*max(0,pt.s-r.s-8)))
+    const turn=min(11,sqrt(1.18/abs(pt.k)))
+    v=min(v,sqrt(turn*turn+3.1*max(0,pt.s-r.s-9)))
   }
   if(parking)v=min(v,sqrt(max(0,2.45*(goal.left-.12))),max(.32,goal.left*.64))
   if(halt)v=0
@@ -111,11 +114,11 @@ function park(p){
   const g=a.gates[p.gate-1]
   Object.assign(p,a.world(g.u,g.v,airframe.gear),{phase:'stand',active:false,auto:false,
     speed:0,ias:0,vx:0,vz:0,vy:0,yaw:a.yaw+PI/2,bank:0,pitch:0,pitchRate:0,yawRate:0,rollRate:0,
-    engine:0,rpm:0,throttle:0,brake:1,flapStep:0,flaps:0,ground:true,door:0,clear:false,agl:0})
+    frame:null,parts:null,pieces:null,engine:0,rpm:0,throttle:0,brake:1,flapStep:0,flaps:0,ground:true,door:0,clear:false,agl:0})
 }
 function takeOff(p){
   const a=p.home,err=a.local(p.x,p.z).v
-  const steer=clip(3.8*angleError(a.yaw+atan(err*.073),p.yaw),-.56,.56)
+  const steer=clip(2.26*angleError(a.yaw+atan(err/(p.speed*2.6+12)),p.yaw)-p.yawRate*2.85,-.56,.56)
   const pitch=p.ias>43?clip((.178-p.pitch)*5.65-p.pitchRate*.79,-.65,.84):0
   if(!p.ground&&p.agl>1.1)p.phase='climb'
   return {pitch,bank:steer,rudder:0,throttle:1,brake:0}
@@ -167,7 +170,7 @@ function rollOut(p){
   const axis=a.yaw+(dir<0?PI:0)
   const cross=a.local(p.x,p.z).v
   if(p.speed<=14.7){p.phase='parking';p.flapStep=0}
-  return {pitch:-.39,bank:clip(3.45*angleError(axis+atan(dir*cross*.05),p.yaw),-.45,.45),rudder:0,throttle:p.speed>24?-.23:0,brake:.61}
+  return {pitch:-.39,bank:clip(2.26*angleError(axis+atan(dir*cross/(p.speed*2.6+12)),p.yaw)-p.yawRate*2.85,-.45,.45),rudder:0,throttle:p.speed>24?-.23:0,brake:.61}
 }
 export function autopilot(p,conflict=false){
   switch(p.phase){
@@ -196,7 +199,7 @@ export const stairFoot=p=>planePoint(p,3.46,-3.42,-airframe.gear)
 export function closestPlane(planes,x,z,r){
   let best=null
   for(const p of planes){
-    if(!p.ground||p.speed>1.1)continue
+    if(!p.ground||p.failed||p.ditch||p.speed>1.1)continue
     const d=hypot(stairFoot(p).x-x,stairFoot(p).z-z)
     if(d<r){best=p;r=d}
   }
@@ -214,6 +217,7 @@ export class Aviation{
       (q.to===a&&(q.phase==='final'||q.phase==='land'))))
   }
   departure(a){
+    if(!airports.includes(a))return null
     const p=this.scheduled.find(p=>p.home===a&&p.phase==='stand')
     return {plane:p,number:flightNumber(a),to:other(a),gate:2,runway:departureRunway(a),wait:p?.wait??null,
       inbound:this.scheduled.find(q=>q.to===a)}
@@ -223,7 +227,7 @@ export class Aviation{
     if(!p.auto&&p.phase==='stand')startFlight(p)
     else{p.auto=false;p.phase='manual';p.active=true;p.door=0}
   }
-  step(seconds,world,wetness,manual,keys){
+  step(seconds,world,wetness,manual,keys=new Set(),traffic){
     this.debt+=seconds
     const h=1/60
     while(this.debt>=h-1e-9){
@@ -239,12 +243,15 @@ export class Aviation{
           }
           continue
         }
-        if(p.failed)continue
         p.legTime=(p.legTime||0)+h
         const controls=p.auto?autopilot(p,(p.phase==='taxi'||p.phase==='holding')&&this.conflict(p,p.home)):
           p===manual?manualInputs(p,keys,h):{pitch:0,bank:0,rudder:0,throttle:0,brake:1}
         if(p.phase==='stand'){p.wait=105;continue}
-        fly(p,controls,h,world,wetness)
+        for(const other of this.planes){
+          if(p===other||other.frame||abs(other.y-p.y)>10||space(other,p)>23)continue
+          mount(other,massOf(other))
+        }
+        fly(p,controls,h,world,wetness,traffic,this.planes)
         if(p.failed)p.phase='failed'
       }
     }

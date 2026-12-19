@@ -104,6 +104,7 @@ function follow(q,state,dt,w,h){
 export class MarineDynamics {
   constructor(world){
     this.states=new WeakMap()
+    this.external=new WeakMap()
     this.moorings=world.moorings||[]
     for(const a of this.moorings){
       a.tether??={x:a.x,z:a.z,yaw:a.yaw}
@@ -112,6 +113,13 @@ export class MarineDynamics {
     }
     this.bodies=[]
     this.last=[]
+  }
+  // External impulses (for instance a wing striking a deck) share the
+  // same inertia as ship-to-ship contacts, including on a scheduled hull.
+  push(q,point,ix,iz){
+    const j=this.external.get(q)||{x:0,z:0,spin:0}
+    j.x+=ix;j.z+=iz;j.spin+=(point.z-q.z)*ix-(point.x-q.x)*iz
+    this.external.set(q,j)
   }
   begin(h){
     for(const q of h.vessels){
@@ -145,6 +153,11 @@ export class MarineDynamics {
       const shape=hullShape(q)
       q.radius2=shape.radius2
       const b=rigidBody(q,shape,mass,vx,vz,spin)
+      const j=this.external.get(q)
+      if(j){
+        b.vx+=j.x/mass;b.vz+=j.z/mass;b.spin+=j.spin/(mass*shape.radius2)
+        this.external.delete(q);b.contact=true
+      }
       b.ship=true;b.state=state;b.bottom=(q.heave||0)-draft;b.top=q.airDraft
       bodies.push(b)
     }

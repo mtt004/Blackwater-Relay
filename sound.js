@@ -1,3 +1,4 @@
+import {profile} from './vehicleSpecs.js'
 import {liftSite} from './harbour.js'
 export class Sound{
   start(){
@@ -107,11 +108,15 @@ export class Sound{
     set(this.exhaust,propLevel*(.115+.128*rpmProp),292+rpmProp*484)
     const surf=Math.max(0,1-Math.max(0,game.world.shore(p.x,p.z))/48)
     const tractor=p.vehicle?.kind==='tractor'
-    const rpm=tractor?28+v*2.6+Math.abs(p.accelerator)*12:p.mode==='boat'?44+v*3.6:37+Math.min(99,v*6.6-Math.floor(v/10)*38)+12*(p.accelerator||0)
+    const spec=p.mode==='car'?profile(p.vehicle):null
+    const electric=spec?.bodyType==='electric'
+    const revs=p.dynamics?.rpm||spec?.trans.idle||0
+    const rpm=spec?electric?104+revs*.066:Math.max(24,revs*(spec.bodyType==='wedge'?4:2)/60):44+v*3.6
+    const running=p.vehicle&&!p.vehicle.hydro?.stalled
     set(this.spray,outdoors*game.wetness*(.048+Math.min(v,27)*.003),2350+v*25)
     set(this.tyres,(p.skid||0)*.24,860+Math.sin(t*34)*85+v*23)
-    set(this.motor,p.vehicle?.105:0,rpm)
-    set(this.motor2,tractor?.037:p.vehicle?.024:0,rpm*2+.4)
+    set(this.motor,running?(electric?.018*Math.min(1,v*.42):.075+.04*Math.abs(p.accelerator)):0,rpm)
+    set(this.motor2,running&&!electric?(tractor?.037:.024):0,rpm*2+.4)
     set(this.wind,outdoors*(.024+v*.006+surf*(.14+.07*Math.sin(t*1.6)))+(plane?Math.min(.15,plane.ias*.00158):0),580+v*19)
     set(this.road,outdoors*(.074+Math.min(.54,cars*.18)),148+v*6)
     set(this.siren,outdoors*police*.14,737+233*Math.sin(t*(sim.stars>2?8:3.7)))

@@ -1,3 +1,4 @@
+import {gateContact,liftAngle} from './structures.js'
 import {MarineDynamics} from './marineDynamics.js'
 import {displacement} from './ocean.js'
 import {rescueCutter,rescueStep,patrolSamples} from './rescue.js'
@@ -8,7 +9,7 @@ import {terminals,localPoint,worldPoint} from './marine.js'
 const {abs,atan,sin,cos,sqrt,min,max,hypot}=Math
 const smooth=t=>t<=0?0:t>=1?1:t*t*(3-2*t)
 export const liftSite=bridges.find(b=>b.lift)
-export const liftAngle=1.278 // 73.2 degrees
+export {liftAngle} // 73.2 degrees
 const b=liftSite
 const ferrySpeed=7.35
 export const approachDistance=144
@@ -49,7 +50,7 @@ export class Harbour{
     this.vessels=[this.ferry,this.cutter,...this.ships]
     this.contacts=new MarineDynamics(world)
     this.departures=0;this.nextCall=63
-    this.bridge={phase:'road',gates:0,lift:0,elapsed:0,cycles:0}
+    this.bridge={broken:new Map(),phase:'road',gates:0,lift:0,elapsed:0,cycles:0}
   }
   get dockedCount(){
     let n=0
@@ -58,7 +59,7 @@ export class Harbour{
   }
   get closed(){return this.bridge.phase!=='road'}
   blocked(x,z,r=.31){
-    return (this.bridge.gates>0||this.bridge.phase==='securing')&&abs(x-b.x)<b.gate+r+.15&&abs(z-b.z)<12.53
+    return gateContact(this.bridge,x,z,r)
   }
   carStop(c){
     if(!this.closed||!c.lane?.road.bridge?.lift||c.joining)return Infinity
@@ -124,6 +125,7 @@ export class Harbour{
       a.retry-=dt
       if(a.retry<=0)this.returnToCrew(sim.world,a)
     }
+    for(const [id,t] of this.bridge.broken)if(t<1)this.bridge.broken.set(id,min(1,t+dt*1.65))
     this.controls(sim,p,dt)
     this.contacts.begin(this)
     stepCargo(this,sim.world,p,sim.time,dt)

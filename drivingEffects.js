@@ -1,3 +1,4 @@
+import {profile} from './vehicleSpecs.js'
 import * as T from 'three'
 import {random} from './world.js'
 
@@ -93,7 +94,7 @@ export function drivingEffects(scene){
   function emit(a,y,speed,intensity,type,high){
     let data=past.get(a)
     const s=sin(a.yaw),c=cos(a.yaw),boat=type===3,water=boat||type===0
-    const rear=boat?1.38:(a.speed<0?-1:1)*1.47
+    const rear=boat?1.38:(a.speed<0?-1:1)*profile(a).base*.5
     const x=a.x-s*rear,z=a.z-c*rear
     if(!data){
       data={x,y,z,excess:0}
@@ -107,7 +108,7 @@ export function drivingEffects(scene){
       for(;along<=dist;along+=step){
         const u=along/dist
         for(let side=-1;side<=1;side+=2){
-          const lateral=side*(boat?.89:.78)+rand()*.12-.06
+          const lateral=side*(boat?.89:profile(a).trans.track*.5)+rand()*.12-.06
           const spread=side*(boat?2.72+rand()*1.85:rand()*1.1+.29)
           const v=pool[index]
           index=(index+1)%capacity

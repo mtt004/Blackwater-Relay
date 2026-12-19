@@ -1,3 +1,4 @@
+import {waterEntry,waterOpen} from './swim.js'
 import {Railway,atStop,nextStop,terminus} from './railway.js'
 import {platformLocal,platformPoint,stairPlan,nearStation,streetLocal,streetPoint,doorOffsets,stopAt,departs,trainPose,trackOffset} from './railNetwork.js'
 import {Aviation,closestPlane,stairFoot,planePoint,destinationField} from './airTraffic.js'
@@ -330,11 +331,33 @@ export class Transport{
     this.airStep(0,0)
   }
   disembark(){
-    const p=this.plane
-    if(p.failed)return this.rescue()
-    if(!p.ground||p.speed>.75||p.service&&p.phase!=='stand'||p.auto)return this.g.toast('Wait for the aircraft to park')
-    if(!p.service){p.active=false;p.engine=p.throttle=0;p.door=1}
-    const point=stairFoot(p)
+    const p=this.plane,g=this.g
+    const floating=p.frame?.wet&&p.y<2.4
+    if(p.auto||!floating&&!p.ground||p.speed>(floating?6:1.25)||abs(p.vy)>4)
+      return g.toast(floating?'Wait for the aircraft to slow':'Wait until the aircraft comes to rest')
+    if(!p.service||p.failed||p.ditch){p.active=false;p.engine=p.throttle=0;p.door=1}
+    let point=stairFoot(p)
+    if(floating){
+      for(const u of [2.2,-2.2,4,-4,6,-6]){
+        const q=planePoint(p,u,-3.36)
+        if(!waterOpen(g,q.x,q.z))continue
+        this.leave({...q,yaw:p.yaw+Math.sign(u)*PI/2})
+        g.vx=p.vx;g.vz=p.vz
+        waterEntry(g,q.x,q.z,true,p)
+        if(p.y< -1.7){
+          const swimmer=g.p.swim
+          swimmer.head=p.y+.52;swimmer.depth=swimmer.surface-swimmer.head
+          swimmer.submerged=true;g.p.y=swimmer.head-1.57
+        }
+        return
+      }
+    }
+    for(const u of [3.46,-3.46,2.03,-2.03,4.71,-4.71]){
+      const q=planePoint(p,u,-3.42)
+      if(g.world.solid(q.x,q.z,.31)||g.world.obstacle?.(q.x,q.z,.31))continue
+      point=q
+      break
+    }
     this.leave({...point,yaw:p.yaw+PI/2})
   }
   rescue(){
@@ -345,10 +368,6 @@ export class Transport{
   }
   airStep(dt,forward){
     const g=this.g,p=this.plane
-    if(p.failed){
-      this.failure=(this.failure||0)+dt
-      if(this.failure>3){this.failure=0;return this.rescue()}
-    }
     if(p.legs>this.waited&&p.phase==='stand'&&p.door>.84){
       const name=p.home.name
       this.disembark()
@@ -396,7 +415,11 @@ export class Transport{
       const {a,gate}=near
       const plane=this.aviation.planes.find(q=>q.home===a&&q.gate===gate.number&&q.phase==='stand')
       if(plane&&(!plane.service||plane.wait>3))this.boardPlane(plane)
-      else g.toast('Aircraft away   ·   Check departures or try the other gate')
+      else if(gate.number===1&&this.aviation.planes.some(q=>q.base===a&&!q.service&&!q.auto)){
+        const local=this.aviation.planes.find(q=>q.base===a&&!q.service&&!q.auto)
+        this.recover(local)
+        g.toast('Replacement aircraft ready at gate 1')
+      }else g.toast('Aircraft away   ·   Check departures or try the other gate')
     }
     return true
   }
@@ -419,13 +442,13 @@ export class Transport{
         return true
       }
     }
+    if(a&&code==='Backspace'&&(!a.service||a.failed||a.ditch)){this.rescue();return true}
     if(a&&!a.service){
       if(code==='KeyB'){
         if(!a.auto&&a.phase!=='stand')g.toast('Automatic service starts at a gate   ·   Backspace to recover')
         else this.aviation.pilot(a)
         return true
       }
-      if(code==='Backspace'){this.rescue();return true}
       if(code==='KeyU'){if(!a.ground&&!a.auto)a.gearDown=!a.gearDown;return true}
       if(code==='KeyL'){if(!a.auto)a.flapStep=(a.flapStep+1)%3;return true}
     }
@@ -435,7 +458,7 @@ export class Transport{
     const g=this.g,k=g.keys,p=g.p,r=this.railState,plane=this.plane
     this.cooldown=max(0,this.cooldown-dt)
     if(!k.has('KeyN'))this.speedLatch=false
-    const airborne=plane&&(plane.service||plane.auto)
+    const airborne=plane&&!plane.failed&&!plane.ditch&&(plane.service||plane.auto)
     const wait=!r&&pedestrian(p)&&airportAt(p.x,p.z)
     if(r?.stage==='platform'&&this.openTrain())this.speedLatch=true
     if(r?.train&&atStop(r.train)&&(r.trip!==r.train.trips||r.assist)&&r.train.doors>.72)this.speedLatch=true
@@ -443,7 +466,7 @@ export class Transport{
     this.rate=k.has('KeyN')&&!this.speedLatch&&(r||airborne||wait)?(airborne?16:10):1
     const time=dt*this.rate
     this.rail.step(time,g.wetness)
-    this.aviation.step(time,g.world,g.wetness,plane,k)
+    this.aviation.step(time,g.world,g.wetness,plane,k,g.sim)
     if(r){this.railStep(dt);return false}
     if(plane){this.airStep(dt,forward);return true}
     if(pedestrian(p)){
@@ -452,7 +475,7 @@ export class Transport{
         const q=streetLocal(station,p.x,p.z)
         if(abs(q.u)<1.56&&q.v<1.74&&q.v>-.72){this.walkIn(station);return false}
       }
-      if(this.cooldown<=0&&!g.sim.stars&&airportAt(p.x,p.z)){
+      if(this.cooldown<=0&&!g.sim.stars){
         const a=accessibleAircraft(this.aviation,p,1.03)
         if(a&&a.door>.82){this.boardPlane(a);return true}
       }
